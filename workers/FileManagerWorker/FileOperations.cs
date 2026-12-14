@@ -232,8 +232,16 @@ namespace FileManagerWorker
         /// </summary>
         public async Task<Dictionary<string, object>> CopyAsync(
             string source, string destination, IProgress<int> progress = null,
-            bool flatten = false, List<string> ignoreMasks = null)
+            bool flatten = false, List<string> ignoreMasks = null, List<string> onlyFiles = null)
         {
+            // Naming the files means exactly those: no masks, no subfolders
+            if (onlyFiles != null)
+            {
+                RequirePlainNames(onlyFiles);
+                flatten = true;
+                ignoreMasks = null;
+            }
+
             var resolvedSource = ResolvePath(source);
             var resolvedDest = ResolvePath(destination);
 
@@ -281,7 +289,7 @@ namespace FileManagerWorker
                     else if (Directory.Exists(resolvedSource))
                     {
                         // Copy directory (includes validation, respects flatten and ignoreMasks)
-                        var filesCopied = CopyDirectorySync(resolvedSource, resolvedDest, progress, flatten, ignoreMasks);
+                        var filesCopied = CopyDirectorySync(resolvedSource, resolvedDest, progress, flatten, ignoreMasks, onlyFiles);
 
                         // Calculate total size of all files copied
                         long totalSize = 0;
@@ -315,10 +323,11 @@ namespace FileManagerWorker
 
         /// <summary>
         /// Copies directory recursively with progress reporting (synchronous for impersonation).
-        /// Supports flatten mode (root-level files only) and ignore masks (skip matching files).
+        /// Supports flatten mode (root-level files only), ignore masks (skip matching files) and
+        /// onlyFiles (exactly these root-level files; fails before copying when one is missing).
         /// </summary>
         private int CopyDirectorySync(string sourceDir, string destDir, IProgress<int> progress = null,
-            bool flatten = false, List<string> ignoreMasks = null)
+            bool flatten = false, List<string> ignoreMasks = null, List<string> onlyFiles = null)
         {
             // Normalize paths to full paths to ensure consistent path calculations
             sourceDir = Path.GetFullPath(sourceDir);
@@ -330,6 +339,13 @@ namespace FileManagerWorker
 
             try
             {
+                if (onlyFiles != null)
+                {
+                    var missing = onlyFiles.Where(n => !File.Exists(Path.Combine(sourceDir, n))).ToList();
+                    if (missing.Count > 0)
+                        throw new FileNotFoundException("Files missing in the source: " + string.Join(", ", missing));
+                }
+
                 // Create destination root directory
                 Directory.CreateDirectory(destDir);
 
@@ -338,6 +354,12 @@ namespace FileManagerWorker
 
                 // Get source files based on flatten mode
                 var allSourceFiles = Directory.GetFiles(sourceDir, "*", searchOption);
+
+                if (onlyFiles != null)
+                {
+                    allSourceFiles = onlyFiles.Distinct(StringComparer.OrdinalIgnoreCase)
+                        .Select(n => Path.Combine(sourceDir, n)).ToArray();
+                }
 
                 // Filter out ignored files
                 if (ignoreMasks != null && ignoreMasks.Count > 0)
@@ -443,42 +465,38 @@ namespace FileManagerWorker
         }
 
         /// <summary>
-        /// Validates that all directories and files from source were copied to destination
+        /// Validates that every directory and file of the source arrived in the destination,
+        /// files with their full size. The destination may hold more: PULL restores into a
+        /// source folder where PUSH left the files it did not send.
         /// </summary>
         private void ValidateCopyCompleteness(string sourceDir, string destDir, int expectedDirs, int expectedFiles)
         {
             try
             {
-                // Normalize paths
-                sourceDir = Path.GetFullPath(sourceDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                destDir = Path.GetFullPath(destDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                sourceDir = TrimmedFullPath(sourceDir);
+                destDir = TrimmedFullPath(destDir);
+                Func<string, string> inDestination = p =>
+                    Path.Combine(destDir, p.Substring(sourceDir.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
 
-                // Count directories in destination
-                var destDirs = Directory.GetDirectories(destDir, "*", SearchOption.AllDirectories);
-                if (destDirs.Length != expectedDirs)
+                var dirs = Directory.GetDirectories(sourceDir, "*", SearchOption.AllDirectories);
+                var files = Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories);
+                var missing = dirs.Where(d => !Directory.Exists(inDestination(d)))
+                    .Concat(files.Where(f =>
+                    {
+                        var copy = new FileInfo(inDestination(f));
+                        return !copy.Exists || copy.Length != new FileInfo(f).Length;
+                    })).ToList();
+
+                if (missing.Count > 0 || dirs.Length < expectedDirs || files.Length < expectedFiles)
                 {
-                    Logger.Error(
-                        "VALIDATION FAILED: Expected {0} directories in destination, but found {1}",
-                        expectedDirs, destDirs.Length);
+                    Logger.Error("VALIDATION FAILED: {0} of {1} directories and {2} files missing or incomplete in {3}: {4}",
+                        missing.Count, dirs.Length, files.Length, destDir, string.Join(", ", missing.Take(10)));
                     throw new IOException(
-                        $"Copy validation failed: Expected {expectedDirs} directories in '{destDir}', " +
-                        $"but found {destDirs.Length}. DATA LOSS PREVENTED!");
+                        $"Copy validation failed: {missing.Count} item(s) missing or incomplete in '{destDir}' " +
+                        $"(expected {expectedDirs} directories and {expectedFiles} files). DATA LOSS PREVENTED!");
                 }
 
-                // Count files in destination
-                var destFiles = Directory.GetFiles(destDir, "*", SearchOption.AllDirectories);
-                if (destFiles.Length != expectedFiles)
-                {
-                    Logger.Error(
-                        "VALIDATION FAILED: Expected {0} files in destination, but found {1}",
-                        expectedFiles, destFiles.Length);
-                    throw new IOException(
-                        $"Copy validation failed: Expected {expectedFiles} files in '{destDir}', " +
-                        $"but found {destFiles.Length}. DATA LOSS PREVENTED!");
-                }
-
-                Logger.Info("Validation passed: {0} directories and {1} files in destination match source",
-                    destDirs.Length, destFiles.Length);
+                Logger.Info("Validation passed: {0} directories and {1} files arrived", dirs.Length, files.Length);
             }
             catch (IOException)
             {
@@ -1390,6 +1408,294 @@ namespace FileManagerWorker
                         destroyedDirs, destroyedFiles, failures.Count);
 
                     return result;
+                });
+            });
+        }
+
+        /// <summary>
+        /// Refuses anything but plain file names, so a name cannot lead out of its folder
+        /// </summary>
+        private static void RequirePlainNames(IEnumerable<string> names)
+        {
+            foreach (var name in names)
+            {
+                if (string.IsNullOrWhiteSpace(name) || name == "." || name == ".."
+                    || name.IndexOfAny(new[] { '/', '\\', ':' }) >= 0)
+                {
+                    throw new ArgumentException($"Not a plain file name: {name}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// Removes the named files from a folder, and the folder itself when only files
+        /// matching the ignore masks are left in it. Anything else in it is kept.
+        /// </summary>
+        public async Task<Dictionary<string, object>> RemoveFilesAsync(
+            string path, List<string> files, List<string> ignoreMasks)
+        {
+            RequirePlainNames(files);
+            var resolvedPath = ResolvePath(path);
+            ValidatePath(resolvedPath);
+
+            return await Task.Run(() =>
+            {
+                return ExecuteWithImpersonation(() =>
+                {
+                    if (!Directory.Exists(resolvedPath))
+                        throw new DirectoryNotFoundException($"Directory not found: {resolvedPath}");
+
+                    int removed = 0;
+                    foreach (var name in files)
+                    {
+                        if (DeleteFileWithRetry(Path.Combine(resolvedPath, name)))
+                            removed++;
+                    }
+
+                    var left = Directory.GetFiles(resolvedPath).Select(Path.GetFileName)
+                        .Where(n => !MatchesIgnoreMask(n, ignoreMasks)).ToList();
+                    int leftDirs = Directory.GetDirectories(resolvedPath).Length;
+                    bool removeFolder = left.Count == 0 && leftDirs == 0;
+                    if (removeFolder)
+                        DeleteDirectoryWithRetry(resolvedPath);
+
+                    Logger.Info("Removed {0} of {1} file(s) from {2}; left: {3} file(s), {4} folder(s); folder removed: {5}",
+                        removed, files.Count, resolvedPath, left.Count, leftDirs, removeFolder);
+                    return new Dictionary<string, object>
+                    {
+                        { "path", path },
+                        { "file_count", removed },
+                        { "left_files", left },
+                        { "left_directories", leftDirs },
+                        { "folder_removed", removeFolder }
+                    };
+                });
+            });
+        }
+
+        /// <summary>
+        /// Same patience as DeleteDirectoryWithRetry, for one file. False when it is already gone.
+        /// </summary>
+        private static bool DeleteFileWithRetry(string path)
+        {
+            const int attempts = 5;
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    if (!File.Exists(path))
+                        return false;
+                    var attributes = File.GetAttributes(path);
+                    if ((attributes & FileAttributes.ReadOnly) != 0)
+                        File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+                    File.Delete(path);
+                    return true;
+                }
+                catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) && attempt < attempts)
+                {
+                    Logger.Warn("Deleting {0} failed (attempt {1} of {2}), retrying: {3}", path, attempt, attempts, ex.Message);
+                    Thread.Sleep(500 * attempt);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Finds folders by name (case-insensitive, read-only), down to maxDepth levels
+        /// below path (1 = directly inside). The excluded folders are not entered.
+        /// </summary>
+        public async Task<Dictionary<string, object>> FindDirectoriesAsync(
+            string path, string name, int maxDepth, List<string> exclude)
+        {
+            RequirePlainNames(new[] { name });
+            var root = ResolvePath(path);
+            ValidatePath(root);
+            var virtualPrefix = path.Substring(0, 2).ToUpperInvariant();
+            var prefix = ResolvePath(virtualPrefix);
+            var excluded = new HashSet<string>(
+                (exclude ?? new List<string>()).Select(e => TrimmedFullPath(ResolvePath(e))), StringComparer.OrdinalIgnoreCase);
+
+            return await Task.Run(() =>
+            {
+                return ExecuteWithImpersonation(() =>
+                {
+                    if (!Directory.Exists(root))
+                        throw new DirectoryNotFoundException($"Directory not found: {root}");
+
+                    var matches = new List<string>();
+                    var level = new List<string> { root };
+                    for (int depth = 1; depth <= maxDepth && level.Count > 0; depth++)
+                    {
+                        var next = new List<string>();
+                        foreach (var folder in level)
+                        {
+                            // On the last level the server filters by name: KATALOG has many folders
+                            var found = depth == maxDepth
+                                ? Directory.GetDirectories(folder, name) : Directory.GetDirectories(folder);
+                            foreach (var dir in found)
+                            {
+                                if (excluded.Contains(TrimmedFullPath(dir)))
+                                    continue;
+                                // The filter also matches 8.3 short names
+                                if (string.Equals(Path.GetFileName(dir), name, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    matches.Add(virtualPrefix + "/" +
+                                        dir.Substring(prefix.Length).TrimStart('\\', '/').Replace('\\', '/'));
+                                }
+                                next.Add(dir);
+                            }
+                        }
+                        level = next;
+                    }
+                    Logger.Info("Find folder '{0}' in {1} (depth {2}): {3} match(es)", name, root, maxDepth, matches.Count);
+                    return new Dictionary<string, object> { { "path", path }, { "name", name }, { "matches", matches } };
+                });
+            });
+        }
+
+        private static string TrimmedFullPath(string path)
+        {
+            return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+
+        /// <summary>
+        /// Puts the source folder in place of the target folder, keeping the target's old
+        /// contents as the backup folder. Two renames on one share: nothing is copied or
+        /// deleted. When the second rename fails, the first is undone before the error is
+        /// reported.
+        /// </summary>
+        public async Task<Dictionary<string, object>> SwapDirectoryAsync(string source, string target, string backup)
+        {
+            var resolvedSource = ResolvePath(source);
+            var resolvedTarget = ResolvePath(target);
+            var resolvedBackup = ResolvePath(backup);
+            foreach (var path in new[] { resolvedSource, resolvedTarget, resolvedBackup })
+            {
+                ValidatePath(path);
+                var full = TrimmedFullPath(path);
+                foreach (var prefix in new[] { _pathAPrefix, _pathBPrefix, _pathCPrefix })
+                {
+                    if (string.Equals(full, TrimmedFullPath(prefix), StringComparison.OrdinalIgnoreCase))
+                        throw new UnauthorizedAccessException($"Refusing to swap a root folder: {full}");
+                }
+            }
+
+            return await Task.Run(() =>
+            {
+                return ExecuteWithImpersonation(() =>
+                {
+                    var root = Path.GetPathRoot(Path.GetFullPath(resolvedTarget));
+                    foreach (var path in new[] { resolvedSource, resolvedBackup })
+                    {
+                        if (!string.Equals(Path.GetPathRoot(Path.GetFullPath(path)), root, StringComparison.OrdinalIgnoreCase))
+                            throw new IOException($"Not on the same share as {resolvedTarget}: {path}");
+                    }
+                    if (!Directory.Exists(resolvedSource))
+                        throw new DirectoryNotFoundException($"Directory not found: {resolvedSource}");
+                    if (!Directory.Exists(resolvedTarget))
+                        throw new DirectoryNotFoundException($"Directory not found: {resolvedTarget}");
+                    if (Directory.Exists(resolvedBackup) || File.Exists(resolvedBackup))
+                        throw new IOException($"Backup already exists: {resolvedBackup}");
+
+                    Logger.Info("Swapping {0} into {1}, old contents to {2}", resolvedSource, resolvedTarget, resolvedBackup);
+                    Directory.CreateDirectory(Path.GetDirectoryName(resolvedBackup));
+                    MoveDirectoryWithRetry(resolvedTarget, resolvedBackup);
+                    try
+                    {
+                        MoveDirectoryWithRetry(resolvedSource, resolvedTarget);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error(ex, "Swap failed half way, putting {0} back", resolvedTarget);
+                        try
+                        {
+                            MoveDirectoryWithRetry(resolvedBackup, resolvedTarget);
+                        }
+                        catch (Exception undo)
+                        {
+                            Logger.Error(undo, "Could not put {0} back; its contents are in {1}", resolvedTarget, resolvedBackup);
+                            throw new IOException(
+                                $"Swap failed ({ex.Message}) and the old contents could not be put back, " +
+                                $"they are in {resolvedBackup}: {undo.Message}", ex);
+                        }
+                        throw new IOException($"Swap failed, old contents put back: {ex.Message}", ex);
+                    }
+                    return new Dictionary<string, object> { { "target", target }, { "backup", backup } };
+                });
+            });
+        }
+
+        /// <summary>
+        /// A rename fails while any program holds a file in the folder open (Explorer, a
+        /// viewer), usually for a moment only.
+        /// </summary>
+        private static void MoveDirectoryWithRetry(string source, string destination)
+        {
+            const int attempts = 5;
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    Directory.Move(source, destination);
+                    return;
+                }
+                catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) && attempt < attempts
+                                           && Directory.Exists(source) && !Directory.Exists(destination))
+                {
+                    Logger.Warn("Renaming {0} failed (attempt {1} of {2}), retrying: {3}", source, attempt, attempts, ex.Message);
+                    Thread.Sleep(500 * attempt);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Returns, for each named photo of a folder, its size and the bytes that are not
+        /// pixel data (read-only). Stops early when the answer gets large or slow; the
+        /// caller asks again for the photos not answered.
+        /// </summary>
+        public async Task<Dictionary<string, object>> ReadHeadersAsync(
+            string path, List<string> files, long maxFileBytes, long maxTotalBytes)
+        {
+            RequirePlainNames(files);
+            var resolvedPath = ResolvePath(path);
+            ValidatePath(resolvedPath);
+
+            return await Task.Run(() =>
+            {
+                return ExecuteWithImpersonation(() =>
+                {
+                    if (!Directory.Exists(resolvedPath))
+                        throw new DirectoryNotFoundException($"Directory not found: {resolvedPath}");
+
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    var answers = new List<object>();
+                    long total = 0;
+                    foreach (var name in files)
+                    {
+                        if (answers.Count > 0 && (total >= maxTotalBytes || watch.Elapsed > TimeSpan.FromSeconds(60)))
+                            break;
+                        var answer = new Dictionary<string, object> { { "name", name } };
+                        try
+                        {
+                            using (var stream = new FileStream(Path.Combine(resolvedPath, name), FileMode.Open,
+                                FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.RandomAccess))
+                            {
+                                var ranges = ImageHeaderReader.Read(stream, maxFileBytes);
+                                total += ranges.Sum(r => (long)r.Data.Length);
+                                answer["size"] = stream.Length;
+                                answer["ranges"] = ranges
+                                    .Select(r => new object[] { r.Offset, Convert.ToBase64String(r.Data) }).ToList();
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+                        {
+                            Logger.Warn("Could not read the header of {0}: {1}", name, ex.Message);
+                            answer["error"] = ex.Message;
+                        }
+                        answers.Add(answer);
+                    }
+                    Logger.Info("Read headers of {0} of {1} file(s) in {2}: {3} bytes in {4} ms",
+                        answers.Count, files.Count, resolvedPath, total, watch.ElapsedMilliseconds);
+                    return new Dictionary<string, object> { { "path", path }, { "files", answers } };
                 });
             });
         }

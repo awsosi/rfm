@@ -86,6 +86,18 @@ namespace FileManagerWorker
                     case "push_cleanup":
                         return await HandlePushCleanupAsync(request);
 
+                    case "read_headers":
+                        return await HandleReadHeadersAsync(request);
+
+                    case "remove_files":
+                        return await HandleRemoveFilesAsync(request);
+
+                    case "find_dir":
+                        return await HandleFindDirAsync(request);
+
+                    case "swap_dir":
+                        return await HandleSwapDirAsync(request);
+
                     case "update_config":
                         return await HandleUpdateConfigAsync(request);
 
@@ -127,6 +139,9 @@ namespace FileManagerWorker
                 ignoreMasks = ParseIgnoreMasks(request.Parameters["ignore_masks"]);
             }
 
+            // The photos to copy; everything else in the folder is left out
+            var onlyFiles = ParseNames(request, "only_files");
+
             try
             {
                 // Progress reporter
@@ -139,7 +154,7 @@ namespace FileManagerWorker
                 });
 
                 // Execute copy (with optional flatten and ignore_masks)
-                var result = await _fileOps.CopyAsync(source, destination, progress, flatten, ignoreMasks);
+                var result = await _fileOps.CopyAsync(source, destination, progress, flatten, ignoreMasks, onlyFiles);
 
                 // Extract file count and size from result
                 int? fileCount = result?.ContainsKey("file_count") == true ? Convert.ToInt32(result["file_count"]) : null;
@@ -700,6 +715,104 @@ namespace FileManagerWorker
                 // Always return success for cleanup (best-effort)
                 return CommandResponse.Success(cmdId, $"Cleanup failed (non-fatal): {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Handles read_headers command (read-only): the non-pixel parts of photos, for ExifTool on the API
+        /// </summary>
+        private async Task<CommandResponse> HandleReadHeadersAsync(CommandRequest request)
+        {
+            int cmdId = request.CommandId.Value;
+            var files = ParseNames(request, "files");
+            if (string.IsNullOrEmpty(request.SourcePath) || files == null)
+                return CommandResponse.Failed(cmdId, "read_headers requires source_path and a 'files' list");
+
+            var result = await _fileOps.ReadHeadersAsync(request.SourcePath, files,
+                ParseLong(request, "max_file_bytes", 8 * 1024 * 1024),
+                ParseLong(request, "max_total_bytes", 16 * 1024 * 1024));
+            return WithResult(CommandResponse.Success(cmdId, "Headers read"), result);
+        }
+
+        /// <summary>
+        /// Handles remove_files command: deletes the named files, and the folder when nothing else is in it
+        /// </summary>
+        private async Task<CommandResponse> HandleRemoveFilesAsync(CommandRequest request)
+        {
+            int cmdId = request.CommandId.Value;
+            var files = ParseNames(request, "files");
+            if (string.IsNullOrEmpty(request.SourcePath) || files == null)
+                return CommandResponse.Failed(cmdId, "remove_files requires source_path and a 'files' list");
+
+            var masks = request.Parameters.ContainsKey("ignore_masks")
+                ? ParseIgnoreMasks(request.Parameters["ignore_masks"]) : null;
+            var result = await _fileOps.RemoveFilesAsync(request.SourcePath, files, masks);
+            return WithResult(
+                CommandResponse.Success(cmdId, "Files removed", Convert.ToInt32(result["file_count"])), result);
+        }
+
+        /// <summary>
+        /// Handles find_dir command (read-only): folders with a given name
+        /// </summary>
+        private async Task<CommandResponse> HandleFindDirAsync(CommandRequest request)
+        {
+            int cmdId = request.CommandId.Value;
+            var name = request.Parameters != null && request.Parameters.ContainsKey("name")
+                ? request.Parameters["name"]?.ToString() : null;
+            if (string.IsNullOrEmpty(request.SourcePath) || string.IsNullOrEmpty(name))
+                return CommandResponse.Failed(cmdId, "find_dir requires source_path and a 'name' parameter");
+
+            var result = await _fileOps.FindDirectoriesAsync(
+                request.SourcePath, name, (int)ParseLong(request, "max_depth", 1), ParseNames(request, "exclude"));
+            return WithResult(CommandResponse.Success(cmdId, "Search completed"), result);
+        }
+
+        /// <summary>
+        /// Handles swap_dir command: source_path takes the place of dest_path, whose old contents become backup_path
+        /// </summary>
+        private async Task<CommandResponse> HandleSwapDirAsync(CommandRequest request)
+        {
+            int cmdId = request.CommandId.Value;
+            var backup = request.Parameters != null && request.Parameters.ContainsKey("backup_path")
+                ? request.Parameters["backup_path"]?.ToString() : null;
+            if (string.IsNullOrEmpty(request.SourcePath) || string.IsNullOrEmpty(request.DestPath)
+                || string.IsNullOrEmpty(backup))
+            {
+                return CommandResponse.Failed(cmdId, "swap_dir requires source_path, dest_path and a 'backup_path' parameter");
+            }
+
+            var result = await _fileOps.SwapDirectoryAsync(request.SourcePath, request.DestPath, backup);
+            return WithResult(CommandResponse.Success(cmdId, "Folders swapped"), result);
+        }
+
+        // The result travels in ErrorDetails, matching HandleListAsync
+        private static CommandResponse WithResult(CommandResponse response, Dictionary<string, object> result)
+        {
+            response.ErrorDetails = result;
+            return response;
+        }
+
+        private static long ParseLong(CommandRequest request, string key, long fallback)
+        {
+            long value;
+            return request.Parameters != null && request.Parameters.ContainsKey(key)
+                   && long.TryParse(request.Parameters[key]?.ToString(), out value) && value > 0
+                ? value : fallback;
+        }
+
+        /// <summary>
+        /// A list of names exactly as sent (a name may hold commas or spaces); null when absent
+        /// </summary>
+        private static List<string> ParseNames(CommandRequest request, string key)
+        {
+            if (request.Parameters == null || !request.Parameters.ContainsKey(key) || request.Parameters[key] == null)
+                return null;
+            var array = request.Parameters[key] as JArray;
+            if (array == null)
+                throw new ArgumentException($"'{key}' must be a list");
+            var names = new List<string>();
+            foreach (var item in array)
+                names.Add(item.ToString());
+            return names;
         }
 
         /// <summary>
