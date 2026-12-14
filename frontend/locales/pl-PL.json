@@ -71,7 +71,10 @@
     "actionHint": "Wybierz katalog, aby go wypchnąć, albo operację, aby cofnąć lub zaktualizować.",
     "update": "Aktualizacja",
     "unknownUser": "Nieznany",
-    "managerView": "Widok kierownika"
+    "managerView": "Widok kierownika",
+    "selectAll": "Zaznacz wszystkie",
+    "selectedCount": "Zaznaczono: {count} z {total}",
+    "selectedCountFiltered": "Zaznaczono: {count} z {total} (wyniki wyszukiwania)"
   },
   "contextMenu": {
     "open": "Otwórz",

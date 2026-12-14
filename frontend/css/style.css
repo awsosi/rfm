@@ -1073,6 +1073,32 @@ body[data-theme="dark"] .breadcrumb-seg:hover {
    Shares the header/row language with the operation history table.
    ========================================== */
 
+.select-all-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-md);
+    padding: var(--spacing-sm) var(--spacing-md);
+    border-bottom: 1px solid var(--border-color);
+    font-size: var(--text-sm);
+}
+
+.select-all-bar label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.select-all-bar input[type="checkbox"] {
+    accent-color: var(--primary-color);
+}
+
+.selected-count {
+    color: var(--text-secondary);
+}
+
 .file-list-container {
     flex: 1;
     overflow-y: auto;

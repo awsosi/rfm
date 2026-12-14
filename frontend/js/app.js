@@ -47,6 +47,7 @@ import {
     updateOperationInQueue,
     removeOperationFromQueue,
     setupSelectAll,
+    syncSelectAll,
     showError,
     showSuccess,
     showInfo,
@@ -479,7 +480,7 @@ function setupEventListeners() {
     if (isVFRedesign) {
         // Setup single pane controls (Path A only)
         setupPaneControls('a');
-        setupSelectAll('a');
+        setupSelectAll('a', updateVFButtonStates);
 
         // Setup VF redesign buttons and filters
         setupVFRedesignControls();
@@ -999,13 +1000,14 @@ async function loadMoreFiles(paneId) {
     showLoading(paneId);
 
     try {
-        const files = await listFiles(pane.currentPath, pane.offset, 50);
+        const files = await listFiles(pane.currentPath, pane.offset, 50, state.workerId);
 
         pane.files.push(...files);
         pane.offset += files.length;
 
         renderFileList(paneId, files, true);
         markDirectoryRows(paneId); // Apply directory styling for VF redesign
+        updateVFButtonStates();
 
     } catch (error) {
         console.error(`Error loading more files for pane ${paneId}:`, error);
@@ -1051,6 +1053,7 @@ async function handleSearch(paneId) {
         const sortedFiles = sortFiles(files, pane.sortBy, pane.sortOrder);
         renderFileList(paneId, sortedFiles, false);
         markDirectoryRows(paneId);
+        updateVFButtonStates();
 
         // Update sort arrows
         updateSortArrows(paneId, pane.sortBy, pane.sortOrder);
@@ -2857,7 +2860,7 @@ async function handlePushOperation() {
         setPushInProgress(true);
         updateOperationStatus(t('operations.pushingDirectory'), 'info');
 
-        const sourcePaths = selectedFiles.map(file => joinPath(state.panes.a.currentPath, file.name));
+        const sourcePaths = selectedFiles.map(file => file.path);
         const result = await pushOperationBatch(sourcePaths, state.workerId);
 
         const failures = (result?.results || []).filter(item => !item.success);
@@ -3042,6 +3045,7 @@ async function handlePullOperation() {
 function updateVFButtonStates() {
     // Update Push button
     const selectedFiles = getSelectedFiles('a');
+    syncSelectAll('a', state.panes.a.isSearching);
     const hasDirectorySelection =
         selectedFiles.length > 0 &&
         selectedFiles.every(file => file.is_directory);

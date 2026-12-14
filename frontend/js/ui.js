@@ -449,13 +449,45 @@ function createQueueItem(operation) {
 }
 
 /**
- * Setup select all checkbox (optional)
- * This function is kept for backward compatibility but does nothing
+ * "Select all" checkbox above a pane. It covers the folders currently listed
+ * (after a search: the folders found), never files or "..".
  * @param {string} paneId - Pane ID
+ * @param {Function} [onChange] - called after it changed the selection
  */
-export function setupSelectAll(paneId) {
-    // No-op: Radio buttons don't support select-all
-    // Kept for backward compatibility
+export function setupSelectAll(paneId, onChange) {
+    const selectAll = document.getElementById(`select-all-${paneId}`);
+    if (!selectAll) return;
+
+    selectAll.addEventListener('change', () => {
+        // Files are cleared too: one selected file would disable Push
+        document.querySelectorAll(`#file-list-body-${paneId} .file-select`).forEach(input => {
+            input.checked = selectAll.checked && !input.disabled && input.dataset.isDirectory === 'true';
+            input.closest('tr').classList.toggle('selected', input.checked);
+        });
+        syncSelectAll(paneId);
+        if (onChange) onChange();
+    });
+}
+
+/**
+ * Bring the "select all" checkbox and the counter in line with the rows.
+ * @param {string} paneId - Pane ID
+ * @param {boolean} [filtered] - the list shows search results
+ */
+export function syncSelectAll(paneId, filtered = false) {
+    const selectAll = document.getElementById(`select-all-${paneId}`);
+    const counter = document.getElementById(`selected-count-${paneId}`);
+    if (!selectAll || !counter) return;
+
+    const folders = Array.from(
+        document.querySelectorAll(`#file-list-body-${paneId} .file-select[data-is-directory="true"]:not(:disabled)`)
+    );
+    const selected = folders.filter(input => input.checked).length;
+    selectAll.disabled = folders.length === 0;
+    selectAll.checked = folders.length > 0 && selected === folders.length;
+    selectAll.indeterminate = selected > 0 && selected < folders.length;
+    counter.textContent = t(filtered ? 'explorer.selectedCountFiltered' : 'explorer.selectedCount',
+        { count: selected, total: folders.length });
 }
 
 /**

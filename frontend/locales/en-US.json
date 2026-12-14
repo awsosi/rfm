@@ -71,7 +71,10 @@
     "actionHint": "Select a directory to push, or an operation to pull or update.",
     "update": "Update",
     "unknownUser": "Unknown",
-    "managerView": "Manager view"
+    "managerView": "Manager view",
+    "selectAll": "Select all",
+    "selectedCount": "Selected: {count} of {total}",
+    "selectedCountFiltered": "Selected: {count} of {total} (search results)"
   },
   "contextMenu": {
     "open": "Open",
