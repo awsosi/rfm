@@ -8,6 +8,7 @@ Includes:
 - PIM event delivery with retries
 - Image host synchronization checks
 - Nightly classification reports
+- Replace backups past their retention, old image validation runs
 - Metrics collection
 """
 
@@ -57,6 +58,7 @@ class BackgroundTaskManager:
         self._tasks.append(asyncio.create_task(self._pim_delivery_loop()))
         self._tasks.append(asyncio.create_task(self._remote_sync_loop()))
         self._tasks.append(asyncio.create_task(self._reports_loop()))
+        self._tasks.append(asyncio.create_task(self._replace_cleanup_loop()))
 
         logger.info("Background tasks started")
 
@@ -242,6 +244,31 @@ class BackgroundTaskManager:
                 break
             except Exception as exc:
                 logger.error(f"Error in reports loop: {exc}")
+
+    async def _replace_cleanup_loop(self):
+        """
+        Hourly: delete folder replace backups past their retention, and image
+        validation runs that led to no operation.
+        """
+        from api.services.image_rules.store import delete_old_runs
+        from api.services.replace_service import delete_expired_backups
+        from api.services.worker_service import WorkerService
+
+        delay = 5 * 60
+
+        while self._running:
+            try:
+                await asyncio.sleep(delay)
+                delay = 60 * 60
+                if not self._running:
+                    break
+                async with get_db_session() as db:
+                    await delete_old_runs(db)
+                    await delete_expired_backups(db, WorkerService(self.settings))
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.error(f"Error in replace cleanup loop: {exc}")
 
 
 # Global background task manager instance

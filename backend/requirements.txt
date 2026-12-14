@@ -117,6 +117,9 @@ fakeredis[lua]==2.38.0  # lua: redis-py locks (api.services.operation_service.pa
 # Coverage reporting
 pytest-cov==4.1.0
 
+# Generated photos for the image rule tests (the API itself never decodes photos)
+pillow==10.4.0
+
 # ------------------------------------------------------------------------------
 # Development Tools
 # ------------------------------------------------------------------------------

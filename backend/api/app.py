@@ -41,8 +41,11 @@ from api.services.operation_service import (
     get_integration_status,
     get_update_ids_for_pushes,
 )
+from api.services.image_rules import store as image_rules_store
 from database import init_database, close_database, get_db, health_check
-from models import User, Worker, Operation, Config, AuditLog, WorkerStatus, OperationType, OperationStatus
+from models import (
+    User, Worker, Operation, Config, AuditLog, ImageValidationRun, WorkerStatus, OperationType, OperationStatus,
+)
 
 # Import routes
 from api.routes.auth import router as auth_router
@@ -54,6 +57,8 @@ from api.routes.path import router as path_router
 from api.routes.uploads import router as uploads_router
 from api.routes.client_actions import router as client_actions_router
 from api.routes.manager import router as manager_router
+from api.routes.image_rules import router as image_rules_router
+from api.routes.replace import router as replace_router
 
 
 async def _sync_env_config_to_db(settings: Settings) -> None:
@@ -417,6 +422,8 @@ app.include_router(path_router)
 app.include_router(uploads_router)
 app.include_router(client_actions_router)
 app.include_router(manager_router)
+app.include_router(image_rules_router)
+app.include_router(replace_router)
 
 
 # =============================================================================
@@ -449,6 +456,11 @@ async def health_check_endpoint():
 # =============================================================================
 # File Operations
 # =============================================================================
+
+def published_path(source_path: str) -> str:
+    """Where a PUSH of this Path A folder is published."""
+    return "B:/" + source_path.rstrip("/").rsplit("/", 1)[-1]
+
 
 def validate_path_a(path: str) -> None:
     """
@@ -565,7 +577,7 @@ async def run_catalog_preflight(
         raise HTTPException(status_code=404, detail=f"Worker {worker_id} not found")
 
     content_result = await validate_directory_content(
-        worker, path, worker_service, db
+        worker, path, worker_service, db, sending=update_actions is None
     )
 
     # For UPDATE, judge the state the catalog will be in after the actions:
@@ -614,7 +626,68 @@ async def run_catalog_preflight(
     return catalog_result, content_result
 
 
-def preflight_failure_detail(catalog_result, content_result) -> dict:
+async def run_send_gates(
+    path: str,
+    worker_id: int,
+    scope: str,
+    accept_warnings: List[int],
+    user: User,
+    db: AsyncSession,
+    settings: Settings,
+) -> tuple:
+    """
+    Every gate before a Path A folder reaches KATALOG: product name, content,
+    and the image rules (``scope`` push or replace).
+
+    Returns ``(catalog_result, content_result, image_run)``; raises 422
+    ``validation_failed`` when a gate blocks, or when the image rules warn
+    and the user has not confirmed exactly those warnings.
+    """
+    catalog_result, content_result = await run_catalog_preflight(path, worker_id, db, settings)
+    image_run = None
+    refused = not (catalog_result.valid and content_result.valid)
+    if not refused:
+        worker = await get_worker_by_id(worker_id, db)
+        image_run = await image_rules_store.validate_photos(
+            worker, path, content_result.files, scope, user, WorkerService(settings), db
+        )
+        if image_run is not None and image_run.status == "warn":
+            image_run.warnings_accepted = await image_rules_store.warnings_accepted(image_run, accept_warnings, db)
+            await db.commit()
+        refused = image_run is not None and (
+            image_run.status == "block" or (image_run.status == "warn" and not image_run.warnings_accepted)
+        )
+    if refused:
+        logger.warning(
+            f"{scope.upper()} refused for {path!r} (user={user.username}): "
+            f"catalog_valid={catalog_result.valid} content_valid={content_result.valid} "
+            f"images={image_run.status if image_run else '-'} "
+            f"reason={catalog_result.reason or content_result.reason}"
+        )
+        raise HTTPException(
+            status_code=422, detail=preflight_failure_detail(catalog_result, content_result, image_run)
+        )
+    return catalog_result, content_result, image_run
+
+
+def sent_folder_params(catalog_result, content_result, user: User) -> dict:
+    """What an operation keeps about the folder it sends (PIM, history, Step 2 of PUSH)."""
+    params = {
+        "files": content_result.files,
+        "catalog_name": catalog_result.matched_name or catalog_result.catalog_name,
+        "tg_id": catalog_result.tg_id,
+        "username": user.username,
+    }
+    if content_result.only_photos:
+        params.update(
+            only_files=content_result.files,
+            skipped_files=content_result.skipped_files,
+            skipped_subfolders=content_result.skipped_subfolders,
+        )
+    return params
+
+
+def preflight_failure_detail(catalog_result, content_result, image_run=None) -> dict:
     """
     Build the machine-readable body returned when a preflight gate rejects.
 
@@ -625,6 +698,8 @@ def preflight_failure_detail(catalog_result, content_result) -> dict:
         "error": "validation_failed",
         "catalog": catalog_result.to_dict(),
         "content": content_result.to_dict(),
+        # Image rules, with their Polish messages; null when they did not run
+        "images": image_rules_store.run_summary(image_run) if image_run is not None else None,
     }
 
 
@@ -1046,7 +1121,10 @@ async def push_operation(
 
     # Acquire path lock BEFORE creating the operation to prevent race conditions
     # where two users try to push the same directory concurrently
-    async with operation_service._get_path_lock(request_data.source_path):
+    # The catalog is locked too: a folder replace may be swapping it right now.
+    # Always the Path A folder first, then the catalog, so no two wait for each other.
+    catalog_lock = operation_service._get_path_lock(published_path(request_data.source_path))
+    async with operation_service._get_path_lock(request_data.source_path), catalog_lock:
         try:
             # A second PUSH of a published catalog would merge into it
             # unannounced; RFM Tray asks for a refusal so the user updates it.
@@ -1060,23 +1138,11 @@ async def push_operation(
                         detail={"error": "catalog_exists", "catalog_path": catalog_path},
                     )
 
-            # Gate 1+2: catalog name must match a PolkaSQL product, and the
-            # directory must hold enough genuine image files. Hard block.
-            catalog_result, content_result = await run_catalog_preflight(
-                request_data.source_path, request_data.worker_id, db, settings
+            # Product name, content and image rules. Hard block.
+            catalog_result, content_result, image_run = await run_send_gates(
+                request_data.source_path, request_data.worker_id, "push",
+                request_data.accept_warnings, current_user, db, settings,
             )
-            if not (catalog_result.valid and content_result.valid):
-                logger.warning(
-                    f"PUSH refused for {request_data.source_path!r} "
-                    f"(user={current_user.username}): "
-                    f"catalog_valid={catalog_result.valid} "
-                    f"content_valid={content_result.valid} "
-                    f"reason={catalog_result.reason or content_result.reason}"
-                )
-                raise HTTPException(
-                    status_code=422,
-                    detail=preflight_failure_detail(catalog_result, content_result),
-                )
 
             # Create and execute PUSH operation
             operation = await operation_service.create_push_operation(
@@ -1090,11 +1156,10 @@ async def push_operation(
             # needs no second worker round-trip.
             operation.params_json = {
                 **(operation.params_json or {}),
-                "files": content_result.files,
-                "catalog_name": catalog_result.matched_name or catalog_result.catalog_name,
-                "tg_id": catalog_result.tg_id,
-                "username": current_user.username,
+                **sent_folder_params(catalog_result, content_result, current_user),
             }
+            if image_run is not None:
+                image_run.operation_id = operation.id
             await db.commit()
 
             # Log operation
@@ -1193,29 +1258,25 @@ async def push_operation_batch(
             continue
 
         # Acquire path lock per directory to prevent concurrent pushes
-        async with operation_service._get_path_lock(source_path):
+        catalog_lock = operation_service._get_path_lock(published_path(source_path))
+        async with operation_service._get_path_lock(source_path), catalog_lock:
             try:
-                # Same two gates as the single-directory push. This is the
+                # Same gates as the single-directory push. This is the
                 # endpoint the WebUI actually calls, so it must enforce them.
-                catalog_result, content_result = await run_catalog_preflight(
-                    source_path, request_data.worker_id, db, settings
-                )
-                if not (catalog_result.valid and content_result.valid):
-                    logger.warning(
-                        f"Batch PUSH refused for {source_path!r} "
-                        f"(user={current_user.username}): "
-                        f"catalog_valid={catalog_result.valid} "
-                        f"content_valid={content_result.valid} "
-                        f"reason={catalog_result.reason or content_result.reason}"
+                try:
+                    catalog_result, content_result, image_run = await run_send_gates(
+                        source_path, request_data.worker_id, "push",
+                        request_data.accept_warnings, current_user, db, settings,
                     )
+                except HTTPException as exc:
+                    if exc.status_code != 422:
+                        raise
                     results.append(
                         FilePushBatchResult(
                             source_path=source_path,
                             success=False,
                             error="validation_failed",
-                            validation=preflight_failure_detail(
-                                catalog_result, content_result
-                            ),
+                            validation=exc.detail,
                         )
                     )
                     continue
@@ -1229,13 +1290,10 @@ async def push_operation_batch(
 
                 operation.params_json = {
                     **(operation.params_json or {}),
-                    "files": content_result.files,
-                    "catalog_name": (
-                        catalog_result.matched_name or catalog_result.catalog_name
-                    ),
-                    "tg_id": catalog_result.tg_id,
-                    "username": current_user.username,
+                    **sent_folder_params(catalog_result, content_result, current_user),
                 }
+                if image_run is not None:
+                    image_run.operation_id = operation.id
                 await db.commit()
 
                 await AuditLogger.log_operation(
@@ -1315,7 +1373,8 @@ async def pull_operation(
         raise HTTPException(status_code=400, detail="Original operation not found or has no original path")
 
     # Acquire path lock on the destination (original_path) to prevent race conditions
-    async with operation_service._get_path_lock(original_op.original_path):
+    catalog_lock = operation_service._get_path_lock(original_op.dest_path)
+    async with operation_service._get_path_lock(original_op.original_path), catalog_lock:
         try:
             # Create and execute PULL operation
             operation = await operation_service.create_pull_operation(
@@ -1372,13 +1431,13 @@ async def pull_operation(
 
 @app.post("/api/operations/preflight", response_model=PushPreflightResponse)
 async def preflight_catalog(
-    request_data: FilePushRequest,
+    request_data: PreflightRequest,
     current_user: Annotated[User, Depends(require_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ):
     """
-    Dry-run both PUSH gates without performing any operation.
+    Dry-run every PUSH gate, image rules included, without performing any operation.
 
     Lets the WebUI show name suggestions and content problems before the user
     commits to a push. Returns 200 with ``ok: false`` on a rejection rather
@@ -1390,6 +1449,16 @@ async def preflight_catalog(
         request_data.source_path, request_data.worker_id, db, settings
     )
 
+    # Photos are judged even when the name or content fails, so the user sees
+    # every problem at once
+    image_run = None
+    if content_result.files:
+        worker = await get_worker_by_id(request_data.worker_id, db)
+        image_run = await image_rules_store.validate_photos(
+            worker, request_data.source_path, content_result.files, request_data.scope,
+            current_user, WorkerService(settings), db,
+        )
+
     logger.info(
         f"Preflight for {request_data.source_path!r} by user "
         f"'{current_user.username}': catalog_valid={catalog_result.valid}, "
@@ -1398,9 +1467,10 @@ async def preflight_catalog(
     )
 
     return PushPreflightResponse(
-        ok=catalog_result.valid and content_result.valid,
+        ok=catalog_result.valid and content_result.valid and (image_run is None or image_run.status != "block"),
         catalog=CatalogValidationResponse(**catalog_result.to_dict()),
         content=ContentValidationResponse(**content_result.to_dict()),
+        images=image_rules_store.run_summary(image_run),
     )
 
 
@@ -1730,8 +1800,8 @@ async def get_operation_details(
     """
     One operation plus the operations linked to its catalog.
 
-    Drives the history details view: for a PUSH, every UPDATE of its catalog
-    (who, when, what, outcome) and its PULL; for an UPDATE or PULL, the PUSH it
+    Drives the history details view: for a PUSH, every UPDATE and REPLACE of its
+    catalog (who, when, what, outcome) and its PULL; for those, the PUSH each
     belongs to.
     """
     async def load(stmt) -> list:
@@ -1764,7 +1834,7 @@ async def get_operation_details(
         push = pushes[0] if pushes else None
         updates = await load(
             base.where(
-                Operation.type == OperationType.UPDATE,
+                Operation.type.in_((OperationType.UPDATE, OperationType.REPLACE)),
                 Operation.params_json["push_operation_id"].as_integer() == push_id,
             ).order_by(Operation.id)
         )
@@ -1784,7 +1854,16 @@ async def get_operation_details(
         if operation.type == OperationType.PUSH:
             operation = push
 
+    image_run = (await db.execute(
+        select(ImageValidationRun).where(ImageValidationRun.operation_id == operation.id)
+        .order_by(desc(ImageValidationRun.id)).limit(1)
+    )).scalar_one_or_none()
+
     return OperationDetailsResponse(
+        image_validation=(
+            {**image_rules_store.run_summary(image_run), "warnings_accepted": image_run.warnings_accepted}
+            if image_run else None
+        ),
         operation=operation,
         push=push if operation.type != OperationType.PUSH else None,
         updates=updates or [],
@@ -2192,13 +2271,14 @@ async def get_push_settings(
     """Get PUSH operation settings for confirmation dialog."""
     from api.services.content_validation_service import IGNORE_CONFIG_KEYS, ignore_masks_from_config
 
-    keys = ['enable_push_flatten', 'enable_push_archive', *IGNORE_CONFIG_KEYS]
+    keys = ['enable_push_flatten', 'enable_push_archive', 'push_only_photos', *IGNORE_CONFIG_KEYS]
     stmt = select(Config).where(Config.key.in_(keys))
     result = await db.execute(stmt)
     configs = {c.key: c.value for c in result.scalars()}
     return {
         "flatten": configs.get("enable_push_flatten", "false").lower() == "true",
         "archive": configs.get("enable_push_archive", "false").lower() == "true",
+        "only_photos": configs.get("push_only_photos", "true").lower() == "true",
         "ignore_masks": ", ".join(ignore_masks_from_config(configs)),
     }
 

@@ -24,11 +24,13 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+import fakeredis
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select, text
 from starlette.requests import Request
 
+import api.services.user_events as user_events
 from database import DatabaseManager
 from models import (
     Config,
@@ -72,6 +74,8 @@ def migrated_database():
 @pytest.fixture
 async def db_manager(migrated_database, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
+    # One client per test: a Redis connection cannot outlive its event loop
+    monkeypatch.setattr(user_events, "_redis", fakeredis.aioredis.FakeRedis(decode_responses=True))
     await DatabaseManager.close()
     DatabaseManager.initialize(pool_size=5, max_overflow=5)
     async with DatabaseManager.session() as s:
@@ -124,7 +128,7 @@ async def add_worker(session) -> Worker:
 
 async def set_config(session, **values) -> None:
     for key, value in values.items():
-        session.add(Config(key=key, value=str(value), type=ConfigType.STRING))
+        await session.merge(Config(key=key, value=str(value), type=ConfigType.STRING))
     await session.commit()
 
 

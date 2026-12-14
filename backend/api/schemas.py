@@ -5,7 +5,7 @@ All models include proper type hints, validation, and serialization.
 """
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 
@@ -287,6 +287,9 @@ class FilePushRequest(BaseModel):
             "since changing a published catalog is an UPDATE. Set by RFM Tray."
         ),
     )
+    accept_warnings: list[int] = Field(
+        default_factory=list, description="Image validation run ids whose warnings the user confirmed"
+    )
 
 
 class UpdateAction(BaseModel):
@@ -429,6 +432,20 @@ class ContentValidationResponse(BaseModel):
     )
     error_detail: Optional[str] = None
     skipped: bool = False
+    only_photos: bool = Field(False, description="Only ``files`` are sent; the rest stays in the source")
+    skipped_files: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description='Files left in the source: {"name", "reason": not_a_photo | file_name | double_dots}',
+    )
+    skipped_subfolders: int = 0
+
+
+class PreflightRequest(BaseModel):
+    """Check a Path A folder without sending it."""
+
+    source_path: str = Field(..., min_length=1, description="Source directory path from Path A")
+    worker_id: int = Field(..., description="Worker ID to execute operation")
+    scope: Literal["push", "replace"] = "push"
 
 
 class PushPreflightResponse(BaseModel):
@@ -437,6 +454,24 @@ class PushPreflightResponse(BaseModel):
     ok: bool
     catalog: CatalogValidationResponse
     content: ContentValidationResponse
+    images: Optional[dict[str, Any]] = Field(
+        None,
+        description='Image rules run: {"enabled", "run_id", "status": ok|info|warn|block, "results", "duration_ms"}',
+    )
+
+
+class ReplaceRequest(BaseModel):
+    """Replace the contents of a published catalog with a Path A folder."""
+
+    source_path: str = Field(..., min_length=1, description="Source directory path from Path A")
+    worker_id: int = Field(..., description="Worker ID to execute operation")
+    plan_token: Optional[str] = Field(
+        None, description="From the preview; the replace is refused when either folder changed since"
+    )
+    accept_warnings: list[int] = Field(
+        default_factory=list, description="Image validation run ids whose warnings the user confirmed"
+    )
+    dry_run: bool = Field(False, description="Check everything and return the plan, change nothing")
 
 
 class FilePushBatchRequest(BaseModel):
@@ -448,6 +483,9 @@ class FilePushBatchRequest(BaseModel):
         description="Source directory paths from Path A",
     )
     worker_id: int = Field(..., description="Worker ID to execute operation")
+    accept_warnings: list[int] = Field(
+        default_factory=list, description="Image validation run ids whose warnings the user confirmed"
+    )
 
 
 class FilePushBatchResult(BaseModel):
@@ -590,6 +628,8 @@ class OperationDetailsResponse(BaseModel):
     push: Optional[OperationResponse] = None
     updates: list[OperationResponse] = Field(default_factory=list)
     pull: Optional[OperationResponse] = None
+    # PUSH/REPLACE: the image rules run that allowed it
+    image_validation: Optional[dict[str, Any]] = None
 
 
 class OperationStatusUpdate(BaseModel):

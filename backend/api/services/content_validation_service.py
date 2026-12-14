@@ -26,6 +26,13 @@ While ``push_validation_reject_double_dots`` is on (default), a file whose name
 holds two dots in a row (``2..jpg``) is refused as well, even with the file
 name rule off.
 
+While ``push_only_photos`` is on (default), PUSH and folder replace take only
+photos (allowed extension) whose names pass the name rules above. Everything
+else, subfolders included, is left in the source folder and listed in
+``skipped_files`` / ``skipped_subfolders``: a wrong name no longer blocks the
+folder, the file is just not sent. Only the sent photos count and are
+announced to PIM. UPDATE judges a published catalog and is not affected.
+
 The listing happens once, on the worker, via the ``validate_dir`` command, and
 its result feeds both this validation and the PIM ``files`` array.
 
@@ -57,6 +64,7 @@ _CONFIG_KEYS = [
     'push_validation_file_names',
     'push_validation_name_suffixes',
     'push_validation_reject_double_dots',
+    'push_only_photos',
 ]
 
 # Every setting that decides which files PUSH ignores (and destroys at source)
@@ -115,6 +123,11 @@ class ContentValidationResult:
     # apply; lets UPDATE re-judge names
     check_file_names: bool = False
     check_double_dots: bool = False
+    # push_only_photos applied: ``files`` holds just the photos to send, and
+    # these stay in the source. reason: not_a_photo, file_name or double_dots
+    only_photos: bool = False
+    skipped_files: List[dict] = field(default_factory=list)
+    skipped_subfolders: int = 0
 
     def to_dict(self) -> dict:
         return {
@@ -133,6 +146,9 @@ class ContentValidationResult:
             "reason": self.reason,
             "error_detail": self.error_detail,
             "skipped": self.skipped,
+            "only_photos": self.only_photos,
+            "skipped_files": self.skipped_files,
+            "skipped_subfolders": self.skipped_subfolders,
         }
 
 
@@ -257,11 +273,31 @@ def judge_file_names(result: ContentValidationResult) -> Optional[str]:
     return None
 
 
+def select_photos(files: List[str], allowed_extensions: List[str], suffixes: List[str],
+                  check_file_names: bool, check_double_dots: bool) -> tuple[List[str], List[dict]]:
+    """Split a listing into the photos to send and the files left in the source."""
+    allowed = {e.lower().lstrip('.') for e in allowed_extensions}
+    pattern = file_name_pattern(suffixes)
+    photos, skipped = [], []
+    for name in files:
+        stem, _, extension = name.rpartition('.')
+        if not stem or extension.lower() not in allowed:
+            skipped.append({"name": name, "reason": "not_a_photo"})
+        elif check_double_dots and '..' in name:
+            skipped.append({"name": name, "reason": "double_dots"})
+        elif check_file_names and not pattern.fullmatch(name):
+            skipped.append({"name": name, "reason": "file_name"})
+        else:
+            photos.append(name)
+    return photos, skipped
+
+
 async def validate_directory_content(
     worker,
     path: str,
     worker_service,
     db: AsyncSession,
+    sending: bool = False,
 ) -> ContentValidationResult:
     """
     Validate the contents of ``path`` on ``worker``.
@@ -269,6 +305,9 @@ async def validate_directory_content(
     Returns a result object; never raises for worker/transport problems. A
     worker that cannot be reached fails closed (valid=False) because we cannot
     prove the directory satisfies the rules.
+
+    ``sending``: the folder is about to be pushed (or to replace a catalog),
+    so ``push_only_photos`` decides which files take part.
     """
     config = await _get_validation_config(db)
 
@@ -287,7 +326,10 @@ async def validate_directory_content(
     name_suffixes = name_suffixes_from_config(config)
     ignore_masks = ignore_masks_from_config(config)
 
-    if not _truthy(config.get('push_validation_enabled'), default=True):
+    enabled = _truthy(config.get('push_validation_enabled'), default=True)
+    only_photos = sending and _truthy(config.get('push_only_photos'), default=True)
+
+    if not enabled and not only_photos:
         logger.debug("Directory content validation is disabled, skipping")
         return ContentValidationResult(
             valid=True,
@@ -365,6 +407,19 @@ async def validate_directory_content(
         invalid_files = [f for f in invalid_files if f.get("name") not in ignored]
         logger.info(f"Content validation of {path!r} ignores {ignored} (ignored file masks)")
 
+    skipped_files: List[dict] = []
+    if only_photos:
+        files, skipped_files = select_photos(
+            files, allowed_extensions, name_suffixes, check_file_names, check_double_dots
+        )
+        invalid_files = [f for f in invalid_files if f.get("name") in files]
+        non_image_files = []
+        total_files = len(files)
+        image_count = total_files - len(invalid_files)
+        if skipped_files:
+            logger.info(f"Only photos of {path!r} are sent; left in the source: "
+                        f"{[f['name'] for f in skipped_files][:20]}")
+
     result = ContentValidationResult(
         valid=True,
         path=path,
@@ -378,7 +433,18 @@ async def validate_directory_content(
         allowed_name_suffixes=name_suffixes,
         check_file_names=check_file_names,
         check_double_dots=check_double_dots,
+        only_photos=only_photos,
+        skipped_files=skipped_files,
+        skipped_subfolders=int(data.get("subdirectory_count") or 0) if only_photos else 0,
     )
+    if not enabled:
+        # Only the selection applies, none of the rules
+        result.skipped = True
+        if not files:
+            result.valid = False
+            result.reason = "contentValidation.tooFewImages"
+        return result
+
     # Filled even when another rule fails, so the user sees every problem
     name_reason = judge_file_names(result)
 

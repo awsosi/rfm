@@ -59,6 +59,7 @@ class OperationType(str, PyEnum):
     PUSH = "PUSH"  # Copy to pathB + archive to pathC
     PULL = "PULL"  # Revert from pathB to original location
     UPDATE = "UPDATE"  # In-place rename/replace/add/delete inside an already-pushed catalog
+    REPLACE = "REPLACE"  # Whole contents of a published catalog swapped for a Path A folder, old files backed up
 
 
 class OperationStatus(str, PyEnum):
@@ -824,3 +825,55 @@ class ReportRun(Base):
 
     def __repr__(self) -> str:
         return f"<ReportRun(id={self.id}, recipient={self.recipient!r}, month={self.report_month}, status={self.status})>"
+
+
+# ============================================================================
+# Image rules (metadata-only photo validation)
+# ============================================================================
+
+
+class ImageRuleConfig(Base):
+    """
+    One saved version of the image rules. The newest row is in force; a
+    restore stores an old version again as a new row, so nothing is lost.
+    """
+
+    __tablename__ = "image_rule_configs"
+
+    id = Column(Integer, primary_key=True)  # the version number
+    config = Column(JSON, nullable=False)  # {"rules": [...]}, see image_rules/defaults.py
+    diff = Column(JSON, nullable=False, default=list)  # changes against the previous version
+    comment = Column(Text, nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    username = Column(Text, nullable=True)  # null for the seeded defaults
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ImageTagSeen(Base):
+    """A metadata tag met in validated photos, for the rule form's suggestions."""
+
+    __tablename__ = "image_tags_seen"
+
+    tag = Column(String(200), primary_key=True)
+    example = Column(Text, nullable=True)
+    last_seen = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ImageValidationRun(Base):
+    """Image rule results of one folder; linked to the PUSH or REPLACE they allowed."""
+
+    __tablename__ = "image_validation_runs"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    username = Column(Text, nullable=True)
+    operation_id = Column(Integer, ForeignKey("operations.id", ondelete="CASCADE"), nullable=True, index=True)
+    scope = Column(String(16), nullable=False)  # push or replace
+    path = Column(Text, nullable=False)
+    config_version = Column(Integer, nullable=True)
+    status = Column(String(16), nullable=False)  # ok, info, warn or block
+    results = Column(JSON, nullable=False, default=list)  # results with a severity only
+    file_count = Column(Integer, nullable=False, default=0)
+    duration_ms = Column(Integer, nullable=False, default=0)
+    warnings_accepted = Column(Boolean, nullable=False, default=False, server_default="false")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)

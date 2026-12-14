@@ -490,7 +490,7 @@ async def test_push_update_pull_through_the_endpoints(session, db_manager, setti
     from tests.update_fakes import FakeWorkerService
 
     await set_config(session, catalog_validation_enabled="true", remote_sync_check_enabled="true",
-                     push_validation_min_files="2")
+                     push_validation_min_files="2", image_rules_enabled="false")
     user = await add_user(session)
     worker = await add_worker(session)
     worker.path_b_prefix = "\\\\server\\b"
@@ -589,12 +589,18 @@ async def test_pull_cancels_an_active_check(session, db_manager, remote, configu
 
 @pytest.fixture
 async def name_rule_setup(session, settings, remote, configured, monkeypatch):
-    """Catalog validation on, the fake worker wired in; each test fills the shares."""
+    """
+    Catalog validation on, the fake worker wired in; each test fills the shares.
+
+    ``push_only_photos`` is off: then a wrong name refuses the whole folder.
+    The default mode, where such files stay behind, is in test_push_and_replace.
+    """
     import api.app as app_module
     from tests.update_fakes import FakeWorkerService
 
     await set_config(session, catalog_validation_enabled="true", push_validation_min_files="2",
-                     push_validation_file_names="true", push_ignore_file_masks="Thumbs.db,*.tmp")
+                     push_validation_file_names="true", push_ignore_file_masks="Thumbs.db,*.tmp",
+                     push_only_photos="false", image_rules_enabled="false")
     user = await add_user(session)
     worker = await add_worker(session)
     worker.path_b_prefix = "\\\\server\\b"
@@ -615,7 +621,7 @@ async def test_name_rule_refuses_push_before_anything_is_copied(
     session, db_manager, settings, remote, name_rule_setup
 ):
     from api.app import preflight_catalog, push_operation, push_operation_batch
-    from api.schemas import FilePushBatchRequest, FilePushRequest
+    from api.schemas import FilePushBatchRequest, FilePushRequest, PreflightRequest
 
     user, worker, fake = name_rule_setup["user"], name_rule_setup["worker"], name_rule_setup["fake"]
     source = f"A:/{TORBA}"
@@ -626,7 +632,7 @@ async def test_name_rule_refuses_push_before_anything_is_copied(
     request = FilePushRequest(source_path=source, worker_id=worker.id)
 
     # Preflight names every offender; ignored files are not among them
-    preflight = await preflight_catalog(request, user, session, settings)
+    preflight = await preflight_catalog(PreflightRequest(source_path=source, worker_id=worker.id), user, session, settings)
     assert preflight.ok is False
     assert preflight.content.reason == "contentValidation.invalidFileNames"
     assert preflight.content.invalid_names == ["front.png", "notes.txt"]
@@ -668,7 +674,7 @@ async def test_ai_suffix_is_accepted_and_configurable(session, db_manager, setti
     """End users append "_ai" to AI-generated images, in whatever case. Those
     names must push, and the accepted list must follow the Admin Panel."""
     from api.app import preflight_catalog, push_operation
-    from api.schemas import FilePushRequest
+    from api.schemas import FilePushRequest, PreflightRequest
 
     user, worker, fake = name_rule_setup["user"], name_rule_setup["worker"], name_rule_setup["fake"]
     source = f"A:/{TORBA}"
@@ -677,7 +683,7 @@ async def test_ai_suffix_is_accepted_and_configurable(session, db_manager, setti
 
     # The default list carries "_ai", and the WebUI is told so it can name the
     # accepted forms instead of hard-coding "3.png" in every locale
-    preflight = await preflight_catalog(request, user, session, settings)
+    preflight = await preflight_catalog(PreflightRequest(source_path=source, worker_id=worker.id), user, session, settings)
     assert preflight.ok is True
     assert preflight.content.invalid_names == []
     assert preflight.content.allowed_name_suffixes == ["_ai", "_w", "_m", "_w_ai", "_m_ai"]

@@ -115,14 +115,14 @@ class UpdateContentRejected(OperationError):
 async def get_update_ids_for_pushes(
     db: AsyncSession, push_ids: List[int]
 ) -> dict[int, List[int]]:
-    """Map each PUSH id to the ids of COMPLETED UPDATEs of its catalog, oldest first."""
+    """Map each PUSH id to the ids of COMPLETED UPDATEs and REPLACEs of its catalog, oldest first."""
     if not push_ids:
         return {}
     push_ref = Operation.params_json["push_operation_id"].as_integer()
     result = await db.execute(
         select(push_ref, Operation.id)
         .where(
-            Operation.type == OperationType.UPDATE,
+            Operation.type.in_((OperationType.UPDATE, OperationType.REPLACE)),
             Operation.status == OperationStatus.COMPLETED,
             push_ref.in_(push_ids),
         )
@@ -485,6 +485,7 @@ class OperationService:
                 OperationType.PUSH,
                 OperationType.PULL,
                 OperationType.UPDATE,
+                OperationType.REPLACE,
             ):
                 from api.services.pim_service import enqueue_pim_event, kick_delivery
                 from api.services.remote_sync_service import track_operation
@@ -520,9 +521,9 @@ class OperationService:
 
             # Attempt automatic rollback if enabled
             # PUSH/PULL operations should not use auto-rollback (they have their own undo mechanism via PULL);
-            # UPDATE reverts its own changes before it fails.
+            # UPDATE and REPLACE revert their own changes before they fail.
             if self.settings.enable_auto_rollback and operation.type not in (
-                OperationType.PUSH, OperationType.PULL, OperationType.UPDATE
+                OperationType.PUSH, OperationType.PULL, OperationType.UPDATE, OperationType.REPLACE
             ):
                 await self._rollback_operation(operation, db)
 
@@ -581,6 +582,10 @@ class OperationService:
             elif operation.type == OperationType.UPDATE:
                 # UPDATE: in-place move/rename/delete inside a pushed catalog
                 response = await self._execute_update_operation(operation, worker, db)
+            elif operation.type == OperationType.REPLACE:
+                # REPLACE: swap a published catalog for a Path A folder
+                from api.services.replace_service import execute_replace
+                response = await execute_replace(self, operation, worker, db)
             else:
                 raise OperationError(f"Unsupported operation type: {operation.type}")
 
@@ -1074,6 +1079,10 @@ class OperationService:
            (best-effort, non-fatal — PATH_A is never touched by cleanup)
         3.  [archive=False] Delete PATH_A entirely
 
+        With ``only_files`` in ``params_json`` (push_only_photos), Step 1 copies
+        exactly those photos and Step 2 removes exactly those from PATH_A:
+        every other file stays there. See ``_clear_source``.
+
         If Step 2 fails, ``_handle_push_step2_failure`` rolls back Step 1 only
         while PATH_A is still complete; a PATH_A that Step 2 already partly
         removed leaves PATH_B as the only complete copy, which is kept.
@@ -1097,6 +1106,7 @@ class OperationService:
         flatten = push_config.get("enable_push_flatten", "false").lower() == "true"
         archive = push_config.get("enable_push_archive", "false").lower() == "true"
         ignore_masks = ignore_masks_from_config(push_config)
+        only_files = (getattr(operation, "params_json", None) or {}).get("only_files")
 
         logger.info(
             f"Executing PUSH operation {operation.id}: "
@@ -1133,11 +1143,14 @@ class OperationService:
             logger.info(f"PUSH: Verified source directory {operation.source_path} exists")
 
             # Step 1: Copy to PATH_B (with optional flatten and ignore_masks)
-            copy_params = {}
-            if flatten:
-                copy_params["flatten"] = True
-            if ignore_masks:
-                copy_params["ignore_masks"] = ignore_masks
+            if only_files is not None:
+                copy_params = self._only_files_params(operation.params_json, ignore_masks)
+            else:
+                copy_params = {}
+                if flatten:
+                    copy_params["flatten"] = True
+                if ignore_masks:
+                    copy_params["ignore_masks"] = ignore_masks
 
             logger.info(f"PUSH Step 1: Copying {operation.source_path} to {operation.dest_path} (params={copy_params})")
             copy_command = WorkerRequest(
@@ -1151,6 +1164,11 @@ class OperationService:
             # Validate copy completed successfully
             if copy_response.status != "success":
                 raise OperationError(f"PUSH Step 1 failed: Copy to PATH_B failed: {copy_response.message}")
+            if only_files is not None and copy_response.file_count not in (None, len(only_files)):
+                raise OperationError(
+                    f"PUSH Step 1 failed: {copy_response.file_count} files copied instead of {len(only_files)}; "
+                    f"{operation.source_path} changed meanwhile and was left untouched"
+                )
 
             if not copy_response.file_count:
                 logger.warning(
@@ -1166,9 +1184,7 @@ class OperationService:
                 # Step 2: Move entire PATH_A source to PATH_C (archive)
                 logger.info(f"PUSH Step 2: Archiving {operation.source_path} to {operation.archive_path}")
                 try:
-                    archive_response = await self.worker_service.move_file(
-                        worker, operation.source_path, operation.archive_path, db
-                    )
+                    archive_response = await self._clear_source(operation, worker, db, ignore_masks)
 
                     # Validate archive completed
                     if archive_response.status != "success":
@@ -1191,7 +1207,7 @@ class OperationService:
 
                 # Step 2b: Cleanup PATH_C (best-effort, non-fatal).
                 # PATH_A is no longer modified — we clean the archive copy only.
-                if archive_response and (flatten or ignore_masks):
+                if archive_response and (flatten or ignore_masks) and only_files is None:
                     try:
                         cleanup_command = WorkerRequest(
                             command="push_cleanup",
@@ -1213,9 +1229,7 @@ class OperationService:
                 # entire source is deleted here anyway
                 logger.info(f"PUSH Step 2: Deleting source {operation.source_path} (archiving disabled)")
                 try:
-                    delete_response = await self.worker_service.delete_file(
-                        worker, operation.source_path, db, recursive=True
-                    )
+                    delete_response = await self._clear_source(operation, worker, db, ignore_masks)
 
                     if delete_response.status != "success":
                         raise OperationError(f"PUSH Step 2 failed: Delete source failed: {delete_response.message}")
@@ -1272,6 +1286,59 @@ class OperationService:
                 operation, worker, OperationStatus.FAILED, db, str(exc)
             )
             raise OperationError(f"PUSH operation failed: {exc}")
+
+    @staticmethod
+    def _only_files_params(params: dict, ignore_masks: List[str]) -> dict:
+        """
+        ``copy`` parameters that take exactly ``only_files`` from the top level.
+
+        A worker older than ``only_files`` ignores it; naming the skipped
+        files as masks and ``flatten`` give the same copy there.
+        """
+        return {
+            "only_files": params["only_files"],
+            "flatten": True,
+            "ignore_masks": list(ignore_masks) + [f["name"] for f in params.get("skipped_files") or []],
+        }
+
+    async def _clear_source(
+        self, operation: Operation, worker: Worker, db: AsyncSession, ignore_masks: List[str]
+    ) -> WorkerCommandResponse:
+        """
+        Take the sent files out of PATH_A: to ``archive_path`` when set, else delete.
+
+        Without ``only_files`` the whole folder goes, as it was sent whole.
+        With it only those photos go; the folder itself is removed when
+        nothing but ignored system files is left in it, so a file RFM did not
+        send is never destroyed.
+        """
+        params = getattr(operation, "params_json", None) or {}
+        only_files = params.get("only_files")
+        left_behind = bool(params.get("skipped_files") or params.get("skipped_subfolders"))
+
+        if operation.archive_path and not (only_files is not None and left_behind):
+            return await self.worker_service.move_file(worker, operation.source_path, operation.archive_path, db)
+        if only_files is None:
+            return await self.worker_service.delete_file(worker, operation.source_path, db, recursive=True)
+
+        archived = None
+        if operation.archive_path:
+            archived = await self.worker_service.send_command(worker, WorkerRequest(
+                command="copy", source_path=operation.source_path, dest_path=operation.archive_path,
+                params=self._only_files_params(params, ignore_masks),
+            ), db)
+            if archived.file_count not in (None, len(only_files)):
+                raise OperationError(f"{archived.file_count} files archived instead of {len(only_files)}")
+        try:
+            removed = await self.worker_service.send_command(worker, WorkerRequest(
+                command="remove_files", source_path=operation.source_path,
+                params={"files": only_files, "ignore_masks": ignore_masks},
+            ), db)
+        except WorkerCommunicationError as exc:
+            if "Unknown command" in str(exc) and not left_behind:
+                return await self.worker_service.delete_file(worker, operation.source_path, db, recursive=True)
+            raise
+        return archived or removed
 
     async def _handle_push_step2_failure(
         self,
@@ -1349,12 +1416,14 @@ class OperationService:
 
         if not copied_files:
             return False  # nothing to compare with: assume the worst
+        only_files = (getattr(operation, "params_json", None) or {}).get("only_files")
+        wanted = None if only_files is None else {name.lower() for name in only_files}
         try:
             response = await self.worker_service.send_command(
                 worker,
                 WorkerRequest(
                     command="list",
-                    params={"path": operation.source_path, "recursive": not flatten},
+                    params={"path": operation.source_path, "recursive": wanted is None and not flatten},
                 ),
                 db,
             )
@@ -1365,7 +1434,10 @@ class OperationService:
         items = unwrap_worker_data(response).get("items") or []
         remaining = sum(
             1 for item in items
-            if item.get("type") == "file" and not matches_ignore_mask(item.get("name", ""), ignore_masks)
+            if item.get("type") == "file" and (
+                item.get("name", "").lower() in wanted if wanted is not None
+                else not matches_ignore_mask(item.get("name", ""), ignore_masks)
+            )
         )
         logger.info(f"PUSH {operation.id}: {remaining} of {copied_files} copied files still in {operation.source_path}")
         return remaining >= copied_files

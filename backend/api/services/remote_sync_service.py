@@ -191,7 +191,7 @@ async def track_operation(operation: Operation, pim_event_id: Optional[int]) -> 
                     **_start_state(pim_event_id, config, now),
                 )
                 db.add(check)
-            elif op_type == OperationType.UPDATE.value and params.get("push_operation_id"):
+            elif op_type in (OperationType.UPDATE.value, OperationType.REPLACE.value) and params.get("push_operation_id"):
                 push_id = params["push_operation_id"]
                 names = image_files(params.get("files") or [], config)
                 check = await _check_for(db, push_id, lock=True)
@@ -204,7 +204,9 @@ async def track_operation(operation: Operation, pim_event_id: Optional[int]) -> 
                 elif check.status == RemoteSyncStatus.CANCELLED:
                     return
                 known = {f["name"]: f for f in (check.files or [])}
-                touched = _touched_names(params.get("actions"))
+                # REPLACE writes every file again
+                touched = (set(names) if op_type == OperationType.REPLACE.value
+                           else _touched_names(params.get("actions")))
                 check.files = [
                     known[n] if n in known and n not in touched
                     else {"name": n, "synced": False, "status_code": None}

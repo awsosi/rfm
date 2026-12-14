@@ -91,6 +91,8 @@ _EVENT_TOGGLES = {
     "PUSH": ('pim_push_enabled', 'pim_push_event_type', 'created'),
     "PULL": ('pim_pull_enabled', 'pim_pull_event_type', 'deleted'),
     "UPDATE": ('pim_update_enabled', 'pim_update_event_type', 'updated'),
+    # For PIM a replaced catalog is an updated one, with its new file list
+    "REPLACE": ('pim_update_enabled', 'pim_update_event_type', 'updated'),
 }
 
 # Keeps fire-and-forget delivery tasks referenced until they finish
@@ -169,7 +171,7 @@ def extract_catalog_name(op_type: str, source_path: str, dest_path: str) -> str:
     the destination is preferred with the source as fallback.
     """
     op = (op_type or "").upper()
-    path = dest_path if op == "PUSH" else (source_path or dest_path)
+    path = dest_path if op in ("PUSH", "REPLACE") else (source_path or dest_path)
     if not path:
         path = dest_path or ""
     return os.path.basename(str(path).rstrip('/\\'))
