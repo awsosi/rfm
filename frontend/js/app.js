@@ -3,6 +3,15 @@
  * Initializes and manages the file explorer application
  */
 
+import {
+    acceptedWarnings,
+    checkFolders,
+    checkFromRefusal,
+    showSendReport,
+    showValidationFailure,
+    skippedCount
+} from './send-report.js';
+import { setupReplaceSection } from './replace.js';
 import { checkAuth, logout, getCurrentUser, isAdmin, isManager, setupAutoRefresh, redirectToLogin } from './auth.js';
 import { initI18n, translatePage, t, setLocale, getCurrentLocale } from './i18n.js';
 import {
@@ -23,7 +32,6 @@ import {
     pushOperationBatch,
     getPushSettings,
     pullOperation,
-    preflightCatalog,
     updateOperation,
     uploadUpdateFile,
     discardUpload,
@@ -1660,7 +1668,24 @@ async function openSettingsModal() {
 /**
  * Setup VF redesign controls (Push/Pull buttons and filters)
  */
+// Set once the server says this user may replace folder contents
+let updateReplaceSection = () => {};
+
 function setupVFRedesignControls() {
+    setupReplaceSection({
+        selection: () => getSelectedFiles('a'),
+        workerId: () => state.workerId,
+        onReplaced: async () => {
+            clearSelection('a');
+            updateVFButtonStates();
+            await loadOperationHistory();
+            await refreshPane('a');
+        }
+    }).then(update => {
+        updateReplaceSection = update;
+        update();
+    });
+
     // Push button
     const pushBtn = document.getElementById('push-btn');
     if (pushBtn) {
@@ -2698,130 +2723,6 @@ async function handleUpdateOperation() {
     }
 }
 
-/**
- * The file name forms PIM accepts, as examples the user can copy.
- *
- * ``allowed_name_suffixes`` is configurable (Admin Panel -> Directory Content
- * Validation), so the message must be built from what the server sent rather
- * than hard-coding "3.png" in every locale.
- *
- * @param {Object} content - the content gate result from the 422 detail
- * @returns {string} e.g. "3.png, 3_ai.png"
- */
-function acceptedNameForms(content) {
-    const suffixes = Array.isArray(content?.allowed_name_suffixes)
-        ? content.allowed_name_suffixes
-        : [];
-    return ['3.png', ...suffixes.map(suffix => `3${suffix}.png`)].join(', ');
-}
-
-/**
- * Turn a structured validation rejection into readable, localised text.
- *
- * The backend returns i18n keys (never English prose) plus the numbers and
- * names needed to fill them, so both gates render correctly in pl-PL and
- * en-US without the server knowing the user's locale.
- *
- * @param {Object} validation - { catalog, content } from the 422 detail
- * @returns {string} Multi-line message ready for the modal
- */
-function formatValidationFailure(validation) {
-    const lines = [];
-    const catalog = validation?.catalog || {};
-    const content = validation?.content || {};
-
-    if (catalog.valid === false) {
-        lines.push(t('validation.catalogTitle'));
-        if (catalog.reason) {
-            lines.push(t(`validation.${catalog.reason}`, { name: catalog.catalog_name || '' }));
-        }
-        if (Array.isArray(catalog.suggestions) && catalog.suggestions.length > 0) {
-            lines.push('');
-            lines.push(t('validation.suggestionsHeader'));
-            catalog.suggestions.forEach(name => lines.push(`  • ${name}`));
-        } else if (catalog.reason === 'catalogValidation.noMatch') {
-            lines.push(t('validation.noSuggestions'));
-        }
-    }
-
-    if (content.valid === false && content.staged) {
-        // New content for an UPDATE was rejected after staging; nothing changed
-        if (lines.length > 0) lines.push('');
-        lines.push(t('validation.contentTitle'));
-        const names = [
-            ...(content.missing || []),
-            ...(content.invalid_files || []).map(f => f.name)
-        ].join(', ');
-        lines.push(t(`validation.${content.reason}`, { names }));
-        return lines.join('\n');
-    }
-
-    if (content.valid === false) {
-        if (lines.length > 0) lines.push('');
-        lines.push(t('validation.contentTitle'));
-        const badNames = content.invalid_names || [];
-        const doubleDots = content.double_dot_names || [];
-        const nameRule = 'contentValidation.invalidFileNames';
-        const dotRule = 'contentValidation.doubleDotNames';
-        const forms = acceptedNameForms(content);
-        if (content.reason) {
-            const names = content.reason === nameRule
-                ? badNames.join(', ')
-                : content.reason === dotRule
-                    ? doubleDots.join(', ')
-                    : (content.invalid_files || []).map(f => f.name).join(', ');
-            lines.push(t(`validation.${content.reason}`, {
-                images: content.image_count ?? 0,
-                required: content.min_required ?? 0,
-                names: names,
-                forms: forms
-            }));
-        }
-        if (content.reason !== dotRule && doubleDots.length > 0) {
-            lines.push(t(`validation.${dotRule}`, { names: doubleDots.join(', ') }));
-        }
-        if (content.reason !== nameRule && badNames.length > 0) {
-            // Reported alongside another failure, so the user can fix both at once
-            lines.push(t(`validation.${nameRule}`, {
-                names: badNames.join(', '),
-                forms: forms
-            }));
-        }
-        lines.push('');
-        lines.push(t('validation.summary', {
-            images: content.image_count ?? 0,
-            required: content.min_required ?? 0,
-            total: content.total_files ?? 0
-        }));
-        // A file already listed as a bad name will not be sent anywhere
-        const garbage = (content.non_image_files || [])
-            .filter(name => !badNames.includes(name) && !doubleDots.includes(name));
-        if (garbage.length > 0) {
-            lines.push(t('validation.garbageNote', {
-                count: garbage.length,
-                names: garbage.slice(0, 10).join(', ')
-            }));
-        }
-    }
-
-    return lines.join('\n');
-}
-
-/**
- * Present a validation rejection. Informational only - these gates are hard
- * blocks with no override, so there is nothing to confirm.
- *
- * @param {Object} validation - { catalog, content }
- * @param {string} [pathLabel] - Directory the rejection applies to
- */
-async function showValidationFailure(validation, pathLabel) {
-    const body = formatValidationFailure(validation);
-    const title = pathLabel
-        ? `${t('validation.title')} — ${pathLabel}`
-        : t('validation.title');
-    await showDialog({ title, message: body, hideCancel: true, confirmLabel: t('modal.close') });
-}
-
 async function handlePushOperation() {
     const selectedFiles = getSelectedFiles('a');
 
@@ -2841,7 +2742,7 @@ async function handlePushOperation() {
     try {
         pushSettings = await getPushSettings();
     } catch (e) {
-        pushSettings = { flatten: false, archive: false, ignore_masks: 'Thumbs.db' };
+        pushSettings = { flatten: false, archive: false, only_photos: true, ignore_masks: 'Thumbs.db' };
     }
 
     // Build dynamic confirmation message
@@ -2858,16 +2759,37 @@ async function handlePushOperation() {
         // know runs its suggestion search), and the request also waits for the
         // copy, so the button shows that work is going on
         setPushInProgress(true);
-        updateOperationStatus(t('operations.pushingDirectory'), 'info');
 
-        const sourcePaths = selectedFiles.map(file => file.path);
-        const result = await pushOperationBatch(sourcePaths, state.workerId);
+        // Every folder is checked before the first one is sent
+        const checks = await checkFolders(
+            selectedFiles.map(file => file.path), state.workerId, 'push',
+            (done, total) => updateOperationStatus(t('sendReport.checking', { done: done + 1, total }), 'info')
+        );
+        const sendable = checks.filter(check => check.status !== 'block');
+        if (checks.some(check => check.status !== 'ok')) {
+            clearOperationStatus();
+            const approved = await showSendReport({
+                title: t('sendReport.pushTitle'),
+                checks,
+                confirmLabel: sendable.length > 0 ? t('sendReport.pushConfirm', { count: sendable.length }) : null
+            });
+            if (!approved) return;
+        }
+
+        updateOperationStatus(t('operations.pushingDirectory'), 'info');
+        const result = await pushOperationBatch(
+            sendable.map(check => check.path), state.workerId, acceptedWarnings(sendable)
+        );
 
         const failures = (result?.results || []).filter(item => !item.success);
         const successes = (result?.results || []).filter(item => item.success);
 
         if (successes.length > 0) {
             showSuccess(t('operations.pushBatchStarted', { count: successes.length }));
+            const sent = new Set(successes.map(item => item.source_path));
+            const left = sendable.filter(check => sent.has(check.path))
+                .reduce((sum, check) => sum + skippedCount(check), 0);
+            if (left > 0) showInfo(t('sendReport.leftInSource', { count: left }));
         }
 
         if (failures.length > 0) {
@@ -2885,8 +2807,12 @@ async function handlePushOperation() {
                 showError(t('operations.pushBatchFailed', { count: other.length, errors: preview }));
             }
 
-            for (const item of rejected) {
-                await showValidationFailure(item.validation, item.source_path);
+            // Only when something changed between the check and the push
+            if (rejected.length > 0) {
+                await showSendReport({
+                    title: t('sendReport.refusedTitle'),
+                    checks: rejected.map(item => checkFromRefusal(item.source_path, item.validation))
+                });
             }
         }
 
@@ -2902,7 +2828,10 @@ async function handlePushOperation() {
     } catch (error) {
         console.error('Push operation failed:', error);
         if (error.detail && error.detail.error === 'validation_failed') {
-            await showValidationFailure(error.detail);
+            await showSendReport({
+                title: t('sendReport.refusedTitle'),
+                checks: [checkFromRefusal(error.detail.source_path || '', error.detail)]
+            });
         } else {
             showError(t('operations.pushFailed', { error: error.message }));
         }
@@ -2928,21 +2857,27 @@ function buildPushConfirmMessage(name, settings) {
     const steps = [];
     let stepNum = 1;
 
-    if (settings.flatten) {
+    if (settings.only_photos) {
+        steps.push(`${stepNum++}. ${t('operations.pushStepCopyPhotos')}`);
+        steps.push(`${stepNum++}. ${t(settings.archive ? 'operations.pushStepArchivePhotos' : 'operations.pushStepDeletePhotos')}`);
+        steps.push(`${stepNum++}. ${t('operations.pushStepLeaveOthers')}`);
+    } else if (settings.flatten) {
         steps.push(`${stepNum++}. ${t('operations.pushStepCopyFlat')}`);
     } else {
         steps.push(`${stepNum++}. ${t('operations.pushStepCopyAll')}`);
     }
 
-    if (settings.flatten) {
+    if (settings.flatten && !settings.only_photos) {
         steps.push(`${stepNum++}. ${t('operations.pushStepDestroySubfolders')}`);
     }
 
-    if (settings.ignore_masks) {
+    if (settings.ignore_masks && !settings.only_photos) {
         steps.push(`${stepNum++}. ${t('operations.pushStepDestroyIgnored', { masks: settings.ignore_masks })}`);
     }
 
-    if (settings.archive) {
+    if (settings.only_photos) {
+        // Said above
+    } else if (settings.archive) {
         steps.push(`${stepNum++}. ${t('operations.pushStepArchive')}`);
     } else {
         steps.push(`${stepNum++}. ${t('operations.pushStepDeleteSource')}`);
@@ -2970,7 +2905,7 @@ function buildPushConfirmMessage(name, settings) {
     }
 
     if (!settings.archive) {
-        msg += '\n\n' + t('operations.pushWarningNoArchive');
+        msg += '\n\n' + t(settings.only_photos ? 'operations.pushWarningNoArchivePhotos' : 'operations.pushWarningNoArchive');
     }
 
     return msg;
@@ -3046,6 +2981,7 @@ function updateVFButtonStates() {
     // Update Push button
     const selectedFiles = getSelectedFiles('a');
     syncSelectAll('a', state.panes.a.isSearching);
+    updateReplaceSection();
     const hasDirectorySelection =
         selectedFiles.length > 0 &&
         selectedFiles.every(file => file.is_directory);

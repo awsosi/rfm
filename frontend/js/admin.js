@@ -11,6 +11,7 @@ import {
 } from './api.js';
 import { showConfirm, formatDate, escapeHtml, showNotification } from './utils.js';
 import AdminSystem from './admin-system.js';
+import { loadImageRules, setupImageRules } from './admin-rules.js';
 import { loadAndApplyTheme } from './theme.js';
 
 // =========================================================================
@@ -72,6 +73,7 @@ export function initAdminPanel() {
     setupConfigEvents();
     setupLogEvents();
     setupSystemEvents();
+    setupImageRules();
 
     // Navigate based on URL hash (defaults to users tab)
     navigateFromHash();
@@ -86,6 +88,7 @@ const TAB_ROUTES = {
     'users': 'users',
     'workers': 'workers',
     'configuration': 'config',
+    'rules': 'rules',
     'system': 'system',
     'logs': 'logs'
 };
@@ -252,6 +255,9 @@ async function loadTabData(tabName) {
             break;
         case 'config':
             await loadConfigurationData();
+            break;
+        case 'rules':
+            await loadImageRules();
             break;
         case 'system':
             await loadSystemTab();

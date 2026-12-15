@@ -13,7 +13,7 @@ import { openOperationDetails } from './operation-details.js';
 import { formatOperationStatus, formatPimDelivery, showError, showSuccess, showInfo } from './ui.js';
 import { formatDateTime, showDialog, debounce } from './utils.js';
 
-const TYPES = ['PUSH', 'PULL', 'UPDATE'];
+const TYPES = ['PUSH', 'PULL', 'UPDATE', 'REPLACE'];
 const STATUSES = ['COMPLETED', 'FAILED', 'IN_PROGRESS', 'PENDING', 'ROLLED_BACK'];
 const MANAGER_ROLES = ['MANAGER', 'ADMIN'];
 const FILTERS_KEY = 'rfm.manager.filters';
@@ -314,6 +314,7 @@ function renderSummary(summary) {
         ['manager.summary.pushes', summary.by_type.PUSH || 0, 'push'],
         ['manager.summary.pulls', summary.by_type.PULL || 0, 'pull'],
         ['manager.summary.updates', summary.by_type.UPDATE || 0, 'update'],
+        ['manager.summary.replaces', summary.by_type.REPLACE || 0, 'update'],
         ['manager.summary.failed', summary.by_status.FAILED || 0, 'failed'],
         ['manager.summary.files', files, null]
     ];

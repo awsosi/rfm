@@ -28,10 +28,9 @@ export async function apiRequest(endpoint, options = {}, passwordConfirmed = fal
         throw new Error('Not authenticated');
     }
 
-    const defaultHeaders = {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-    };
+    const defaultHeaders = { 'Authorization': `Bearer ${token}` };
+    // For a form the browser sets the type itself, with the boundary
+    if (!(options.body instanceof FormData)) defaultHeaders['Content-Type'] = 'application/json';
 
     const { raw, ...fetchOptions } = options;
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
@@ -260,21 +259,23 @@ export async function pushOperation(sourcePath, workerId) {
  * VF REDESIGN: Batch push operation - Copy directories to PATH_B and archive to PATH_C
  * @param {Array<string>} sourcePaths - Source directory paths (from Path A)
  * @param {number} workerId - Worker ID to execute operation
+ * @param {number[]} acceptWarnings - Image validation runs whose warnings the user confirmed
  * @returns {Promise<Object>}
  */
-export async function pushOperationBatch(sourcePaths, workerId) {
+export async function pushOperationBatch(sourcePaths, workerId, acceptWarnings = []) {
     return await apiRequest('/api/operations/push/batch', {
         method: 'POST',
         body: JSON.stringify({
             source_paths: sourcePaths,
-            worker_id: workerId
+            worker_id: workerId,
+            accept_warnings: acceptWarnings
         })
     });
 }
 
 /**
  * Get PUSH operation settings for confirmation dialog
- * @returns {Promise<Object>} { flatten, archive, ignore_masks }
+ * @returns {Promise<Object>} { flatten, archive, only_photos, ignore_masks }
  */
 export async function getPushSettings() {
     return await apiRequest('/api/config/push-settings');
@@ -302,14 +303,16 @@ export async function pullOperation(operationId, workerId) {
  * validation failure - only for transport problems.
  * @param {string} sourcePath - Candidate directory (Path A)
  * @param {number} workerId - Worker ID
- * @returns {Promise<Object>} { ok, catalog, content }
+ * @param {string} scope - 'push' or 'replace': which image rules apply
+ * @returns {Promise<Object>} { ok, catalog, content, images }
  */
-export async function preflightCatalog(sourcePath, workerId) {
+export async function preflightCatalog(sourcePath, workerId, scope = 'push') {
     return await apiRequest('/api/operations/preflight', {
         method: 'POST',
         body: JSON.stringify({
             source_path: sourcePath,
-            worker_id: workerId
+            worker_id: workerId,
+            scope
         })
     });
 }

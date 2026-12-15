@@ -170,6 +170,7 @@
                             <option value="PUSH" data-i18n="explorer.push">Push</option>
                             <option value="PULL" data-i18n="explorer.pull">Pull</option>
                             <option value="UPDATE" data-i18n="explorer.update">Update</option>
+                            <option value="REPLACE" data-i18n="explorer.replace">Replace</option>
                         </select>
                     </div>
                 </div>
@@ -209,6 +210,20 @@
                 </div>
             </div>
         </div>
+
+        <!-- Folder replace: shown to accounts that may use it (js/replace.js) -->
+        <details class="replace-section" id="replace-section" hidden>
+            <summary data-i18n="replace.title">Replace folder contents</summary>
+            <div class="replace-body">
+                <p class="text-muted" data-i18n="replace.help">Select one folder in Path A. The catalog folder of the same name will hold exactly its photos; the old contents go to a backup.</p>
+                <div class="replace-select">
+                    <span data-i18n="replace.folder">Folder:</span>
+                    <strong id="replace-folder"></strong>
+                    <button type="button" class="btn btn-secondary" id="replace-check" data-i18n="replace.check" disabled>Check and preview</button>
+                </div>
+                <div id="replace-output" aria-live="polite"></div>
+            </div>
+        </details>
     </main>
 
     <!-- Context Menu -->

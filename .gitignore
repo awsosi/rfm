@@ -210,3 +210,4 @@ __marimo__/
 
 # Codex CLI marker
 .codex
+frontend/tests/out/

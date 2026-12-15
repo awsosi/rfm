@@ -74,7 +74,8 @@
     "managerView": "Widok kierownika",
     "selectAll": "Zaznacz wszystkie",
     "selectedCount": "Zaznaczono: {count} z {total}",
-    "selectedCountFiltered": "Zaznaczono: {count} z {total} (wyniki wyszukiwania)"
+    "selectedCountFiltered": "Zaznaczono: {count} z {total} (wyniki wyszukiwania)",
+    "replace": "Podmiana"
   },
   "contextMenu": {
     "open": "Otwórz",
@@ -144,7 +145,12 @@
     "selectDirectoryNotFile": "Wybierz katalog (nie plik)",
     "selectOperation": "Wybierz operację WYŚLIJ do cofnięcia",
     "operationNotFound": "Wybrana operacja nie została znaleziona",
-    "pullAfterUpdate": "Cofnąć (przywrócić) operację {id}?\n\nTen katalog został zmieniony po wypchnięciu przez UPDATE {updates}.\nPULL przywraca OBECNĄ, zaktualizowaną wersję – nie pliki w postaci, w jakiej zostały pierwotnie wypchnięte.\n\nSpowoduje to:\n1. Skopiowanie obecnego katalogu z PATH_B z powrotem do: {path}\n2. Usunięcie go z PATH_B"
+    "pullAfterUpdate": "Cofnąć (przywrócić) operację {id}?\n\nTen katalog został zmieniony po wypchnięciu przez UPDATE {updates}.\nPULL przywraca OBECNĄ, zaktualizowaną wersję – nie pliki w postaci, w jakiej zostały pierwotnie wypchnięte.\n\nSpowoduje to:\n1. Skopiowanie obecnego katalogu z PATH_B z powrotem do: {path}\n2. Usunięcie go z PATH_B",
+    "pushStepCopyPhotos": "Skopiowanie do KATALOGU tylko zdjęć o poprawnych nazwach",
+    "pushStepArchivePhotos": "Przeniesienie wysłanych zdjęć ze źródła do archiwum (PATH_C)",
+    "pushStepDeletePhotos": "Usunięcie wysłanych zdjęć ze źródła",
+    "pushStepLeaveOthers": "Pozostałe pliki i podfoldery zostaną w folderze źródłowym. Jeśli nic w nim nie zostanie, folder zniknie",
+    "pushWarningNoArchivePhotos": "Uwaga: wysłane zdjęcia zostaną trwale usunięte z folderu źródłowego (archiwizacja jest wyłączona)."
   },
   "device": {
     "pageTitle": "Autoryzacja urządzenia - RFM",
@@ -310,7 +316,12 @@
     "pullHeader": "Cofnięcie (PULL)",
     "pullIncludedUpdates": "Przywrócono katalog razem z aktualizacjami {ids}.",
     "loadFailed": "Nie udało się wczytać szczegółów operacji: {error}",
-    "rolledBack": "Wycofano"
+    "rolledBack": "Wycofano",
+    "imageRules": "Sprawdzenie zdjęć",
+    "imageRulesPassed": "Wszystkie zdjęcia ({count}) spełniły reguły.",
+    "warningsAccepted": "Użytkownik potwierdził ostrzeżenia.",
+    "backup": "Kopia poprzedniej zawartości: {path}",
+    "backupDeleted": "Kopia poprzedniej zawartości została usunięta {time}."
   },
   "integration": {
     "pim": {
@@ -425,7 +436,8 @@
       "COPY": "Kopiowanie",
       "MOVE": "Przeniesienie",
       "DELETE": "Usunięcie",
-      "MKDIR": "Nowy folder"
+      "MKDIR": "Nowy folder",
+      "REPLACE": "Podmiana"
     },
     "summary": {
       "total": "Operacje",
@@ -436,7 +448,8 @@
       "files": "Wysłane pliki",
       "byUser": "Według użytkowników",
       "byUserHint": "Kliknij użytkownika, aby pokazać tylko jego operacje.",
-      "noData": "Żadna operacja nie spełnia tych filtrów."
+      "noData": "Żadna operacja nie spełnia tych filtrów.",
+      "replaces": "Podmiany"
     },
     "columns": {
       "id": "ID",
@@ -528,5 +541,61 @@
         "refresh": "Odśwież"
       }
     }
+  },
+  "sendReport": {
+    "checking": "Sprawdzanie folderu {done} z {total}…",
+    "pushTitle": "Wynik sprawdzenia przed wysłaniem",
+    "refusedTitle": "Nie wysłano folderów",
+    "pushConfirm": "Wyślij foldery ({count})",
+    "acceptWarnings": "Zapoznałem/am się z ostrzeżeniami i chcę kontynuować",
+    "blockedNotSent": "Zablokowane foldery nie zostaną wysłane.",
+    "checkFailed": "Nie udało się sprawdzić folderu: {error}",
+    "leftInSource": "Pominięte pliki i podfoldery pozostawione w folderze źródłowym: {count}",
+    "skippedHeader": "Pominięte, zostają w folderze źródłowym: {count}",
+    "skipped": {
+      "not_a_photo": "to nie jest zdjęcie",
+      "file_name": "nazwa niezgodna z zasadami",
+      "double_dots": "dwie kropki obok siebie w nazwie",
+      "subfolders": "Podfoldery: {count}"
+    },
+    "severity": {
+      "block": "Blokada",
+      "warn": "Ostrzeżenie",
+      "info": "Informacja"
+    },
+    "status": {
+      "block": "Zablokowany",
+      "warn": "Ostrzeżenia",
+      "info": "Informacje",
+      "ok": "Poprawny"
+    }
+  },
+  "replace": {
+    "title": "Podmiana zawartości folderu",
+    "help": "Zaznacz jeden folder w Ścieżce A. Folder o tej samej nazwie w KATALOGU będzie zawierał dokładnie zdjęcia z zaznaczonego folderu, a jego dotychczasowa zawartość trafi do kopii zapasowej.",
+    "folder": "Folder:",
+    "selectOne": "zaznacz dokładnie jeden folder",
+    "check": "Sprawdź i pokaż podgląd",
+    "checking": "Sprawdzanie zdjęć i porównywanie folderów…",
+    "target": "Folder w KATALOGU: {path}",
+    "removed": "Usuwane ({count})",
+    "added": "Dodawane ({count})",
+    "overwritten": "Nadpisywane ({count})",
+    "none": "brak",
+    "backup": "Dotychczasowa zawartość trafi do {path} i zostanie usunięta po {days} dniach.",
+    "backupForever": "Dotychczasowa zawartość trafi do {path} i nie będzie usuwana.",
+    "confirm": "Potwierdzam podmianę całej zawartości folderu {path}",
+    "dryRun": "Próba na sucho",
+    "dryRunOk": "Próba na sucho zakończona pomyślnie. Niczego nie zmieniono.",
+    "run": "Podmień zawartość",
+    "running": "Trwa podmiana. Nie zamykaj tej strony…",
+    "continue": "Kontynuuj",
+    "warningsTitle": "Ostrzeżenia przed podmianą",
+    "blockedTitle": "Podmiana zablokowana",
+    "blocked": "Zdjęcia nie przeszły sprawdzenia. Niczego nie zmieniono.",
+    "cancelled": "Przerwano. Niczego nie zmieniono.",
+    "done": "Podmieniono zawartość {path}",
+    "doneDetails": "Podmieniono zawartość {path} (operacja #{id}). Poprzednia zawartość: {backup}",
+    "failed": "Podmiana nie powiodła się"
   }
 }

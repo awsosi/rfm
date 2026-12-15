@@ -30,6 +30,7 @@
             <button class="tab-btn" data-tab="users">Users</button>
             <button class="tab-btn" data-tab="workers">Workers</button>
             <button class="tab-btn" data-tab="config">Configuration</button>
+            <button class="tab-btn" data-tab="rules" lang="pl">Reguły zdjęć</button>
             <button class="tab-btn" data-tab="system">System</button>
             <button class="tab-btn" data-tab="logs">Logs</button>
         </div>
@@ -537,7 +538,7 @@
                                         <input type="checkbox" class="custom-control-input" id="config-push-validation-file-names" name="push_validation_file_names">
                                         <label class="custom-control-label" for="config-push-validation-file-names">Require PIM File Names</label>
                                     </div>
-                                    <small>Every file must be named &lt;number&gt;.&lt;extension&gt; (e.g. 3.png), optionally with one of the suffixes below (e.g. 3_ai.png). Any other name blocks the operation. Files matching Ignored File Masks are not checked.</small>
+                                    <small>Every file must be named &lt;number&gt;.&lt;extension&gt; (e.g. 3.png), optionally with one of the suffixes below (e.g. 3_ai.png). Any other name blocks the operation; with “Wysyłaj tylko zdjęcia o poprawnych nazwach” on (tab Reguły zdjęć), PUSH leaves such files in the source instead. Files matching Ignored File Masks are not checked.</small>
                                 </div>
 
                                 <div class="form-group">
@@ -825,6 +826,7 @@
                             <!-- PUSH Operation Settings -->
                             <div class="config-section" id="push-operation-settings">
                                 <h3>PUSH Operation Settings</h3>
+                                <p class="text-muted small">While “Wysyłaj tylko zdjęcia o poprawnych nazwach” is on (tab Reguły zdjęć), PUSH takes only matching photos: subfolders and other files stay in the source, whatever “Flatten” says.</p>
                                 <div class="form-group">
                                     <label class="checkbox-label">
                                         <input type="checkbox" id="config-push-flatten" name="enable_push_flatten">
@@ -910,6 +912,104 @@
                                 </div>
                             </div>
                         </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Image rules tab (js/admin-rules.js), in Polish like the rule messages -->
+            <div class="tab-pane" id="tab-rules" lang="pl">
+                <div class="panel">
+                    <div class="panel-header">
+                        <h2>Reguły zdjęć</h2>
+                        <div class="rule-actions">
+                            <button type="button" class="btn btn-secondary" id="rules-add">Dodaj regułę</button>
+                            <button type="button" class="btn btn-secondary" id="rules-defaults">Przywróć domyślne</button>
+                        </div>
+                    </div>
+                    <div class="panel-body">
+                        <p class="text-muted">Sprawdzane są tylko nagłówki i metadane plików, nigdy treść obrazu. „Blokada” zatrzymuje folder, „Ostrzeżenie” wymaga potwierdzenia przez użytkownika, „Informacja” jest tylko pokazywana.</p>
+                        <div id="rules-list"></div>
+                        <div class="rules-save-bar">
+                            <span id="rules-state" aria-live="polite"></span>
+                            <input type="text" class="form-control" id="rules-comment" maxlength="500" placeholder="Komentarz do zmiany (opcjonalnie)" aria-label="Komentarz do zmiany">
+                            <button type="button" class="btn btn-secondary" id="rules-discard" disabled>Odrzuć zmiany</button>
+                            <button type="button" class="btn btn-primary" id="rules-save" disabled>Zapisz zmiany</button>
+                        </div>
+                        <p class="text-danger check-text" id="rules-errors" role="alert"></p>
+                        <datalist id="image-tags"></datalist>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header"><h2>Testuj na pliku</h2></div>
+                    <div class="panel-body">
+                        <p class="text-muted">Pokazuje wszystkie tagi pliku i wynik każdej reguły, także z niezapisanymi zmianami. Plik nie jest przechowywany.</p>
+                        <div class="rules-test">
+                            <input type="file" class="form-control" id="rules-test-file" accept="image/*,.tif,.tiff" aria-label="Plik do sprawdzenia">
+                            <input type="text" class="form-control" id="rules-test-folder" placeholder="Nazwa folderu (do sprawdzenia wyjątków, opcjonalnie)" aria-label="Nazwa folderu">
+                            <button type="button" class="btn btn-primary" id="rules-test-run">Testuj</button>
+                        </div>
+                        <div id="rules-test-output" class="check-text" aria-live="polite"></div>
+                    </div>
+                </div>
+
+                <div class="panel" id="photo-settings">
+                    <div class="panel-header">
+                        <h2>Wysyłanie i podmiana</h2>
+                        <button type="button" class="btn btn-primary" id="photo-settings-save">Zapisz ustawienia</button>
+                    </div>
+                    <div class="panel-body">
+                        <div class="form-group">
+                            <label class="checkbox-label"><input type="checkbox" data-setting="push_only_photos"> Wysyłaj tylko zdjęcia o poprawnych nazwach</label>
+                            <small>Pozostałe pliki i podfoldery zostają w folderze źródłowym. Po wyłączeniu plik o niepoprawnej nazwie blokuje cały folder.</small>
+                        </div>
+                        <div class="form-group">
+                            <label class="checkbox-label"><input type="checkbox" data-setting="image_rules_enabled"> Sprawdzaj zdjęcia według reguł</label>
+                            <small>Wymaga workera z tą funkcją. Ze starszym workerem wysyłanie jest blokowane.</small>
+                        </div>
+                        <h4>Podmiana zawartości folderu</h4>
+                        <div class="form-group">
+                            <label class="checkbox-label"><input type="checkbox" data-setting="replace_enabled"> Podmiana dostępna</label>
+                        </div>
+                        <fieldset class="form-group rule-checks">
+                            <legend>Role, które mogą podmieniać foldery</legend>
+                            <label class="checkbox-label"><input type="checkbox" data-setting="replace_allowed_roles" data-role="USER"> USER</label>
+                            <label class="checkbox-label"><input type="checkbox" data-setting="replace_allowed_roles" data-role="MANAGER"> MANAGER</label>
+                            <label class="checkbox-label"><input type="checkbox" data-setting="replace_allowed_roles" data-role="ADMIN"> ADMIN</label>
+                        </fieldset>
+                        <details class="form-group">
+                            <summary>Uprawnienia poszczególnych kont (ważniejsze niż rola)</summary>
+                            <table class="data-table">
+                                <thead><tr><th>Konto</th><th>Rola</th><th>Podmiana</th></tr></thead>
+                                <tbody id="replace-accounts"></tbody>
+                            </table>
+                        </details>
+                        <div class="form-group">
+                            <label for="replace-backup-path">Folder kopii zapasowych</label>
+                            <input type="text" class="form-control" id="replace-backup-path" data-setting="replace_backup_path" placeholder="B:/_backup">
+                            <small>Musi leżeć wewnątrz Ścieżki B (KATALOG), na tym samym udziale. Zmiana dotyczy nowych podmian.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="replace-retention">Przechowuj kopie przez (dni)</label>
+                            <input type="number" class="form-control" id="replace-retention" data-setting="replace_backup_retention_days" min="0" max="3650">
+                            <small>0: kopie nigdy nie są usuwane. Skrócenie czasu usuwa starsze kopie w ciągu godziny.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="replace-depth">Głębokość wyszukiwania folderu w KATALOGU</label>
+                            <input type="number" class="form-control" id="replace-depth" data-setting="replace_search_depth" min="1" max="5">
+                            <small>1: foldery produktów leżą bezpośrednio w KATALOGU.</small>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header"><h2>Historia zmian reguł</h2></div>
+                    <div class="panel-body">
+                        <table class="data-table">
+                            <thead><tr><th>Wersja</th><th>Data</th><th>Użytkownik</th><th>Zmiany</th><th></th></tr></thead>
+                            <tbody id="rules-history"></tbody>
+                        </table>
+                        <button type="button" class="btn btn-secondary" id="rules-history-more" hidden>Pokaż starsze</button>
                     </div>
                 </div>
             </div>

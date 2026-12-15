@@ -74,7 +74,8 @@
     "managerView": "Manager view",
     "selectAll": "Select all",
     "selectedCount": "Selected: {count} of {total}",
-    "selectedCountFiltered": "Selected: {count} of {total} (search results)"
+    "selectedCountFiltered": "Selected: {count} of {total} (search results)",
+    "replace": "Replace"
   },
   "contextMenu": {
     "open": "Open",
@@ -144,7 +145,12 @@
     "selectDirectoryNotFile": "Please select a directory (not a file)",
     "selectOperation": "Please select a PUSH operation to revert",
     "operationNotFound": "Selected operation not found",
-    "pullAfterUpdate": "Pull (revert) operation {id}?\n\nThis catalog was changed after it was pushed, by UPDATE {updates}.\nPULL restores the CURRENT, updated version – not the files as originally pushed.\n\nThis will:\n1. Copy the current catalog from PATH_B back to: {path}\n2. Remove it from PATH_B"
+    "pullAfterUpdate": "Pull (revert) operation {id}?\n\nThis catalog was changed after it was pushed, by UPDATE {updates}.\nPULL restores the CURRENT, updated version – not the files as originally pushed.\n\nThis will:\n1. Copy the current catalog from PATH_B back to: {path}\n2. Remove it from PATH_B",
+    "pushStepCopyPhotos": "Copy only photos with matching names to the catalog",
+    "pushStepArchivePhotos": "Move the sent photos from the source to the archive (PATH_C)",
+    "pushStepDeletePhotos": "Delete the sent photos from the source",
+    "pushStepLeaveOthers": "Other files and subfolders stay in the source folder. If nothing is left, the folder is removed",
+    "pushWarningNoArchivePhotos": "Warning: the sent photos will be permanently deleted from the source folder (archiving is disabled)."
   },
   "device": {
     "pageTitle": "Authorize Device - RFM",
@@ -310,7 +316,12 @@
     "pullHeader": "PULL",
     "pullIncludedUpdates": "Restored the catalog including updates {ids}.",
     "loadFailed": "Could not load operation details: {error}",
-    "rolledBack": "Rolled back"
+    "rolledBack": "Rolled back",
+    "imageRules": "Photo check",
+    "imageRulesPassed": "All photos ({count}) passed the rules.",
+    "warningsAccepted": "The user confirmed the warnings.",
+    "backup": "Backup of the old contents: {path}",
+    "backupDeleted": "The backup of the old contents was deleted {time}."
   },
   "integration": {
     "pim": {
@@ -425,7 +436,8 @@
       "COPY": "Copy",
       "MOVE": "Move",
       "DELETE": "Delete",
-      "MKDIR": "New folder"
+      "MKDIR": "New folder",
+      "REPLACE": "Replace"
     },
     "summary": {
       "total": "Operations",
@@ -436,7 +448,8 @@
       "files": "Files pushed",
       "byUser": "By user",
       "byUserHint": "Click a user to show only their operations.",
-      "noData": "No operations match these filters."
+      "noData": "No operations match these filters.",
+      "replaces": "Replaced"
     },
     "columns": {
       "id": "ID",
@@ -528,5 +541,61 @@
         "refresh": "Refresh"
       }
     }
+  },
+  "sendReport": {
+    "checking": "Checking folder {done} of {total}…",
+    "pushTitle": "Check before sending",
+    "refusedTitle": "Folders not sent",
+    "pushConfirm": "Send folders ({count})",
+    "acceptWarnings": "I have read the warnings and want to continue",
+    "blockedNotSent": "Blocked folders will not be sent.",
+    "checkFailed": "The folder could not be checked: {error}",
+    "leftInSource": "Skipped files and subfolders left in the source folder: {count}",
+    "skippedHeader": "Skipped, left in the source folder: {count}",
+    "skipped": {
+      "not_a_photo": "not a photo",
+      "file_name": "name does not match the rules",
+      "double_dots": "two dots in a row in the name",
+      "subfolders": "Subfolders: {count}"
+    },
+    "severity": {
+      "block": "Blocked",
+      "warn": "Warning",
+      "info": "Info"
+    },
+    "status": {
+      "block": "Blocked",
+      "warn": "Warnings",
+      "info": "Info",
+      "ok": "OK"
+    }
+  },
+  "replace": {
+    "title": "Replace folder contents",
+    "help": "Select one folder in Path A. The catalog folder of the same name will hold exactly its photos; the old contents go to a backup.",
+    "folder": "Folder:",
+    "selectOne": "select exactly one folder",
+    "check": "Check and preview",
+    "checking": "Checking photos and comparing folders…",
+    "target": "Catalog folder: {path}",
+    "removed": "Removed ({count})",
+    "added": "Added ({count})",
+    "overwritten": "Overwritten ({count})",
+    "none": "none",
+    "backup": "The old contents go to {path} and are deleted after {days} days.",
+    "backupForever": "The old contents go to {path} and are kept.",
+    "confirm": "I confirm replacing the whole contents of {path}",
+    "dryRun": "Dry run",
+    "dryRunOk": "Dry run passed. Nothing was changed.",
+    "run": "Replace contents",
+    "running": "Replacing. Do not close this page…",
+    "continue": "Continue",
+    "warningsTitle": "Warnings before replacing",
+    "blockedTitle": "Replace blocked",
+    "blocked": "The photos did not pass the check. Nothing was changed.",
+    "cancelled": "Cancelled. Nothing was changed.",
+    "done": "Replaced the contents of {path}",
+    "doneDetails": "Replaced the contents of {path} (operation #{id}). Old contents: {backup}",
+    "failed": "The replace failed"
   }
 }

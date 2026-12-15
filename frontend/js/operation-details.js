@@ -16,6 +16,7 @@ import {
     stopRemoteSync
 } from './api.js';
 import { formatOperationStatus, formatPimDelivery, formatRemoteSync, showError, showSuccess } from './ui.js';
+import { buildRuleResults, buildSkippedList } from './send-report.js';
 import { showDialog, formatFileSize, formatDateTime } from './utils.js';
 
 /**
@@ -234,6 +235,26 @@ function buildOperationSummary(operation) {
         });
         block.appendChild(list);
     }
+    if (operation.type === 'REPLACE') {
+        const list = document.createElement('ul');
+        list.className = 'operation-actions';
+        const names = key => (params[key] || []).join(', ') || t('replace.none');
+        ['removed', 'added', 'overwritten'].forEach(key => {
+            const item = document.createElement('li');
+            item.textContent = `${t(`replace.${key}`, { count: (params[key] || []).length })}: ${names(key)}`;
+            list.appendChild(item);
+        });
+        block.appendChild(list);
+        if (params.backup_created) {
+            const backup = document.createElement('p');
+            backup.textContent = params.backup_deleted_at
+                ? t('details.backupDeleted', { time: when(params.backup_deleted_at) })
+                : t('details.backup', { path: params.backup_path });
+            block.appendChild(backup);
+        }
+    }
+    const skipped = buildSkippedList(params.skipped_files, params.skipped_subfolders);
+    if (skipped) block.appendChild(skipped);
     if (operation.type === 'PULL' && (params.update_operation_ids || []).length > 0) {
         const note = document.createElement('p');
         note.textContent = t('details.pullIncludedUpdates', {
@@ -285,6 +306,25 @@ export async function openOperationDetails(operationId, { onChange = null } = {}
     };
 
     body.appendChild(buildOperationSummary(main));
+
+    const checks = details.image_validation;
+    if (checks) {
+        const children = [];
+        if (checks.warnings_accepted) {
+            const note = document.createElement('p');
+            note.textContent = t('details.warningsAccepted');
+            children.push(note);
+        }
+        if (checks.results.length > 0) {
+            children.push(buildRuleResults(checks.results));
+        } else {
+            const none = document.createElement('p');
+            none.className = 'text-muted';
+            none.textContent = t('details.imageRulesPassed', { count: checks.file_count });
+            children.push(none);
+        }
+        section(t('details.imageRules'), children);
+    }
 
     if (details.push) {
         section(t('details.pushHeader'), [buildOperationSummary(details.push)]);
