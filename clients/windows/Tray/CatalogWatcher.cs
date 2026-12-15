@@ -35,6 +35,8 @@ namespace RFMTray
         public DateTime ChangedUtc;
         public DateTime StateUtc;
         public PushResult Result;
+        /// <summary>Pushed: files and subfolders that were not photos and stay in the folder.</summary>
+        public int LeftInFolder;
         public int Attempts;
         public DateTime NextAttemptUtc;
         /// <summary>Send without waiting for the quiet period (renamed or "Send now").</summary>
@@ -368,6 +370,10 @@ namespace RFMTray
                 {
                     case PushOutcome.Pushed:
                         catalog.Attempts = 0;
+                        catalog.LeftInFolder = result.LeftInFolder;
+                        // Only photos were sent: what is left must not look like a new catalog
+                        if (result.LeftInFolder > 0)
+                            RememberLeftovers(catalog);
                         SetState(catalog, CatalogState.Pushed);
                         break;
                     case PushOutcome.Gone:
@@ -417,6 +423,25 @@ namespace RFMTray
             public int Files;
             public bool Partial;
             public string Signature;
+        }
+
+        /// <summary>
+        /// Take what is left after a push as the folder's contents, so it stays
+        /// "pushed" until somebody adds or changes files.
+        /// </summary>
+        private static void RememberLeftovers(Catalog catalog)
+        {
+            try
+            {
+                var snapshot = ScanFolder(new DirectoryInfo(catalog.Path));
+                catalog.Signature = snapshot.Signature;
+                catalog.Files = snapshot.Files;
+                Log.Info($"{catalog.Name}: {catalog.LeftInFolder} files or subfolders that are not photos stay in the folder");
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"{catalog.Name}: cannot be read after the push: {ex.Message}");
+            }
         }
 
         private static FolderScan ScanFolder(DirectoryInfo folder)

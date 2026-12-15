@@ -93,7 +93,8 @@ namespace RFMTray
                 case CatalogState.Pushing:
                     return L.T("tray.state.pushing");
                 case CatalogState.Pushed:
-                    return L.T("tray.state.pushed", ("time", c.StateUtc.ToLocalTime().ToString("HH:mm")));
+                    string pushed = L.T("tray.state.pushed", ("time", c.StateUtc.ToLocalTime().ToString("HH:mm")));
+                    return c.LeftInFolder > 0 ? pushed + " • " + L.T("tray.state.leftInFolder", ("count", c.LeftInFolder)) : pushed;
                 case CatalogState.Retrying:
                     return L.T("tray.state.retrying", ("time", c.NextAttemptUtc.ToLocalTime().ToString("HH:mm")),
                         ("error", c.Result?.Message ?? "?"));
@@ -163,7 +164,7 @@ namespace RFMTray
             bool present = c != null && c.State != CatalogState.Pushed;
             _details.Enabled = c?.Result != null;
             _sendNow.Enabled = present && c.State != CatalogState.Pushing && c.Files > 0;
-            _openFolder.Enabled = present;
+            _openFolder.Enabled = present || c?.LeftInFolder > 0;
             _openRfm.Enabled = present;
         }
 
@@ -174,7 +175,7 @@ namespace RFMTray
                 return;
             if (c.Result != null)
                 _context.ShowIssue(c);
-            else if (c.State != CatalogState.Pushed)
+            else if (c.State != CatalogState.Pushed || c.LeftInFolder > 0)
                 _context.OpenFolder(c.Path);
         }
 

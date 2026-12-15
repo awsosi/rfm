@@ -34,9 +34,11 @@ namespace RFMTray
     public class PushResult
     {
         public PushOutcome Outcome;
-        /// <summary>The 422 body's { catalog, content } for Rejected.</summary>
+        /// <summary>The 422 body's { catalog, content, images } for Rejected.</summary>
         public JObject Validation;
         public string Message;
+        /// <summary>Pushed: files and subfolders the server left in the folder (not photos).</summary>
+        public int LeftInFolder;
     }
 
     class SignInRequiredException : Exception
@@ -211,9 +213,11 @@ namespace RFMTray
                 {
                     var operation = ReadJson(push);
                     Log.Info($"PUSH operation {operation["id"]}: {operation["status"]}");
+                    var sent = operation["params_json"] as JObject;
+                    int left = ((sent?["skipped_files"] as JArray)?.Count ?? 0) + ((int?)sent?["skipped_subfolders"] ?? 0);
                     return (string)operation["status"] == "failed"
                         ? new PushResult { Outcome = PushOutcome.Failed, Message = (string)operation["error_msg"] }
-                        : new PushResult { Outcome = PushOutcome.Pushed };
+                        : new PushResult { Outcome = PushOutcome.Pushed, LeftInFolder = left };
                 }
 
                 var detail = ErrorDetail(push) as JObject;

@@ -62,7 +62,8 @@
       "rejected": "Rejected – fix the name or contents (double-click)",
       "alreadyPublished": "Already in RFM – use Update in RFM (double-click)",
       "failed": "Not sent – double-click for details",
-      "signInNeeded": "Ready – waiting for RFM sign-in"
+      "signInNeeded": "Ready – waiting for RFM sign-in",
+      "leftInFolder": "Left in the folder: {count} (not photos)"
     },
     "activity": {
       "title": "RFM Tray – activity",
@@ -201,6 +202,13 @@
       "stagedTypeMismatch": "The new file for {names} is not really an image despite its extension. Nothing was changed.",
       "stagedNotAFile": "The source chosen for {names} is not a file. Nothing was changed.",
       "doubleDotNames": "File names must not contain two dots in a row. Rename or remove: {names}."
+    },
+    "imagesTitle": "Photos that break the rules",
+    "imagesWarnOnly": "There are only warnings, and RFM Tray cannot confirm them. Fix the photos, or send the folder from the RFM WebUI, where warnings can be confirmed.",
+    "severity": {
+      "block": "Blocked",
+      "warn": "Warning",
+      "info": "Info"
     }
   }
 }

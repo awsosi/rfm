@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json.Linq;
@@ -6,7 +7,8 @@ namespace RFMTray
 {
     /// <summary>
     /// Readable text for a PUSH validation rejection: a port of the WebUI's
-    /// formatValidationFailure() (frontend/js/app.js), with the same strings.
+    /// formatValidationFailure() (frontend/js/send-report.js), with the same
+    /// strings, plus the photo rules' messages, which the server writes in Polish.
     /// </summary>
     static class ValidationText
     {
@@ -68,8 +70,27 @@ namespace RFMTray
                     ("images", images), ("required", required), ("total", (int?)content["total_files"] ?? 0)));
             }
 
+            var photos = validation?["images"] as JObject;
+            var results = photos?["results"] as JArray;
+            if (results != null && results.Count > 0)
+            {
+                if (lines.Count > 0)
+                    lines.Add("");
+                lines.Add(L.T("validation.imagesTitle"));
+                foreach (var found in results.OrderBy(r => Array.IndexOf(Severities, (string)r["severity"])))
+                    lines.Add($"• {L.T("validation.severity." + (string)found["severity"])}: {(string)found["message"]}");
+                // The Tray cannot ask for a confirmation; the WebUI can
+                if ((string)photos["status"] == "warn")
+                {
+                    lines.Add("");
+                    lines.Add(L.T("validation.imagesWarnOnly"));
+                }
+            }
+
             return string.Join("\r\n", lines);
         }
+
+        private static readonly string[] Severities = { "block", "warn", "info" };
 
         /// <summary>The file name forms PIM accepts, from the server's configured suffixes.</summary>
         private static string AcceptedNameForms(JObject content)

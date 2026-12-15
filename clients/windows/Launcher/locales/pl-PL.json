@@ -62,7 +62,8 @@
       "rejected": "Odrzucony – popraw nazwę lub zawartość (kliknij dwukrotnie)",
       "alreadyPublished": "Już jest w RFM – użyj Aktualizacji w RFM (kliknij dwukrotnie)",
       "failed": "Nie wysłano – kliknij dwukrotnie, aby zobaczyć szczegóły",
-      "signInNeeded": "Gotowy – czeka na zalogowanie do RFM"
+      "signInNeeded": "Gotowy – czeka na zalogowanie do RFM",
+      "leftInFolder": "Pozostało w folderze: {count} (to nie są zdjęcia)"
     },
     "activity": {
       "title": "RFM Tray – aktywność",
@@ -201,6 +202,13 @@
       "stagedTypeMismatch": "Nowy plik dla {names} nie jest w rzeczywistości obrazem mimo swojego rozszerzenia. Niczego nie zmieniono.",
       "stagedNotAFile": "Źródło wybrane dla {names} nie jest plikiem. Niczego nie zmieniono.",
       "doubleDotNames": "Nazwa pliku nie może zawierać dwóch kropek obok siebie. Zmień nazwę lub usuń: {names}."
+    },
+    "imagesTitle": "Zdjęcia niezgodne z regułami",
+    "imagesWarnOnly": "Są tylko ostrzeżenia, a RFM Tray nie może ich potwierdzić. Popraw zdjęcia albo wyślij folder w RFM WebUI, gdzie można potwierdzić ostrzeżenia.",
+    "severity": {
+      "block": "Blokada",
+      "warn": "Ostrzeżenie",
+      "info": "Informacja"
     }
   }
 }
