@@ -51,6 +51,8 @@ Starting RFM Tray again (Start menu) shows the running instance's window.
 | Situation | What the user sees |
 |---|---|
 | Folder pushed | "Wysłano do RFM" notification (batched; can be turned off), the Activity window lists it as sent |
+| Folder pushed, files left behind | With "send only photos" on (the default), files that are not photos with valid names, and subfolders, stay in the folder. The row says how many; **Otwórz folder** opens it. The folder is not sent again unless its files change |
+| Photos break the image rules | Like a rejection; the reasons list each rule's message. RFM Tray cannot confirm warnings: the user fixes the photos or sends the folder from the WebUI, which can |
 | Name not a product / contents rejected | Notification. Clicking it opens the reasons (same text as the WebUI) with RFM's name suggestions; **Rename and send** renames the folder and sends it |
 | Catalog already published | Notification: changing a published catalog is an UPDATE, done in RFM. RFM Tray never re-pushes it (`refuse_existing`, HTTP 409) |
 | RFM / PolkaSQL / worker unavailable, or HTTP 5xx | Retried after 1, 2, 5, 10, then every 15 minutes, RFM's error shown in the row and the banner; notification after the 3rd failure |

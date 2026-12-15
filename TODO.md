@@ -87,6 +87,20 @@
 ### Future Work (General)
 - [ ] Consider migrating to a component framework (React/Vue) — long-term
 
+### Follow-ups from image rules, only-photos push and folder replace (2026-12-15)
+- [ ] **Build and install the new worker on DEV**, then test by hand on a sandbox folder: push,
+      replace (incl. a file held open in KATALOG), backup cleanup. Under Mono the share, file locks
+      and impersonation were not tested. Measure the photo check on the real share.
+- [ ] **Before promoting:** install the new worker on prod first (with rules on, the old worker
+      means every push is refused), merge the branch into `dev-vf`, decide prod values for
+      `push_only_photos`, `replace_allowed_roles` and retention, rebuild the Tray MSI.
+- [ ] After a rollback to code before migration 024, REPLACE rows cannot be loaded; the
+      promotion script's rollback text does not say so.
+- [ ] Files added by UPDATE are not checked by the image rules (scopes are push and replace).
+- [ ] No "restore this backup" button; restoring a replace backup is a manual move.
+- [ ] Desaturation is found only through Camera Raw metadata; adjustment layers and stripped
+      metadata are not detected (by design: no pixel analysis).
+
 ### Follow-ups from the manager view and classification reports (2026-10-10)
 - [ ] **Map the columns of `RFM_ProductDetails`** (`docs/polkasql/RFM_ProductDetails.sql`, lines
       marked `MAP:`) to the real Polka27 designer, gender, release date and last send date,

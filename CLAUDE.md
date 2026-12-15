@@ -39,6 +39,7 @@ Multi-tier distributed system with three main components:
 - **Windows Client ↔ Backend**: OAuth device flow with Windows Credential Manager storage
 - **RFMLauncher → open WebUI tab**: `/api/client-actions` relays context-menu actions to the user's tabs via Redis pub/sub (`api/services/user_events.py`); `ws_manager` alone only reaches sockets of its own uvicorn process (`API_WORKERS`=4)
 - **RFM Tray** (`clients/windows/Tray/`): pushes finished folders from watched hand-off folders via the normal PUSH API (`refuse_existing`)
+- **Image rules and folder replace** (`api/services/image_rules/`, `api/services/replace_service.py`, `api/routes/{image_rules,replace}.py`): photos are judged on metadata only; the worker's `read_headers` sends the bytes outside the pixel data and the API runs ExifTool (in the API image) on rebuilt sparse files. Rules are versioned JSON in `image_rule_configs`, edited in Admin Panel -> Reguły zdjęć. `push_only_photos` (default on) copies only photos with valid names and leaves other files in the source. REPLACE swaps a catalog via staging + two renames on the KATALOG share (worker `find_dir`, `swap_dir`), old contents to `replace_backup_path`, deleted after `replace_backup_retention_days`
 - **Manager view** (`frontend/pages/manager.html`, `/api/manager/*`): roles USER < MANAGER < ADMIN (`require_manager`); history filters/export and classification reports (`api/services/report_service.py`, `report_runs`, `reports_*` config). The nightly report job runs in every API process and claims work through a unique `report_runs` row; files go to Windows shares over SMB (`smbprotocol`)
 
 ---
@@ -217,7 +218,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
 **Versioning**: Every component carries one RFM version, `<major.minor from VERSION>.<commits in HEAD>` (e.g. `1.3.398`). `Version.targets` stamps the worker, RFM Launcher, RFM Tray and the MSI; `backend/Dockerfile` bakes it into `/app/RFM_VERSION` for `api/version.py` (`/health`, Admin Panel). Never hard-code a version; raise `VERSION` by hand only for a new major.minor. Promotion fast-forwards vf to dev-vf, so prod runs the commit the clients were built from.
 
-**Rollback**: Undo is done by the server (`backend/api/services/operation_service.py`): PUSH/PULL and UPDATE have their own undo, other operations use `_rollback_operation` (if `ENABLE_AUTO_ROLLBACK=true`). The worker keeps no backups; a failed command just reports the error.
+**Rollback**: Undo is done by the server (`backend/api/services/operation_service.py`): PUSH/PULL, UPDATE and REPLACE have their own undo, other operations use `_rollback_operation` (if `ENABLE_AUTO_ROLLBACK=true`). The worker keeps no backups; a failed command just reports the error.
 
 ### Frontend Architecture
 
@@ -329,7 +330,7 @@ pytest tests/test_auth.py -v       # Run specific test file
 pytest --cov=. --cov-report=html   # Coverage report
 ```
 
-**Note**: Currently only `tests/test_auth.py` exists. Expand test coverage as needed.
+Image rules and replace run against the real C# worker code under Mono too (`tests/sandbox_worker.py`, `workers/TestDriver/`). WebUI: `frontend/tests/run.sh` (Playwright, mocked API).
 
 ### Manual Integration Testing
 

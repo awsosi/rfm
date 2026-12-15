@@ -230,7 +230,21 @@ Also needed:
   fails if any exist. The script's rollback text covers only the similar `OFFLINE` case.
 - The script does not check ExifTool or the new routes. The final report will include a suggested diff.
 
-## 9. Decisions needed
+## 9. Decisions (answered 2026-12-14)
+
+1. Yes: ExifTool in the API; the owner builds and installs the worker on DEV.
+2. Nothing scans KATALOG: backup and staging stay in `B:/_backup`.
+3. Replace permission per **role** and per account: default MANAGER and ADMIN; an account's
+   allow/deny overrides its role (`replace_allowed_roles`, `replace_account_overrides`).
+4. Product folders sit directly under KATALOG (depth 1). **"Only photos" is the default push
+   mode:** only photos matching the name rules are copied; other files are ignored, not blocking.
+   They and subfolders stay in the source and are listed (never destroyed).
+5. Retention is a setting, 30 days on DEV and prod.
+
+Files as built: the admin tab is `js/admin-rules.js`; the check report shared by push and replace
+is `js/send-report.js`.
+
+### Original questions
 
 1. **Approach:** ExifTool in the API plus a new worker build that you compile and install on DEV?
 2. **Backup location:** does anything scan KATALOG (image host sync, PIM, ERP)? It would see

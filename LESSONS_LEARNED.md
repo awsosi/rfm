@@ -2,9 +2,27 @@
 
 > **Critical patterns and anti-patterns discovered during development**
 > **Purpose:** Prevent recurring bugs and document invisible failure modes
-> **Last Updated:** 2026-09-25
+> **Last Updated:** 2026-12-15
 
 ---
+
+## On a Windows Share, "Not Found" Does Not Mean "Gone"
+
+**Problem:** Folder replace and backup cleanup ask the worker whether a folder exists. When the share is unreachable, `Directory.Exists` returns `false` and listing reports "not found", exactly as for a folder that is really missing.
+
+**Why it is invisible:** In tests the share is always there. A short outage would make the API believe a swap never started (and retry it), or record a backup as deleted while it still exists.
+
+**Rules:**
+1. Never conclude from "not found" alone. Confirm with something that must exist: `_settle_swap` decides only when the catalog itself is seen, otherwise `state_unknown`; cleanup marks a backup deleted only when its parent folder answers.
+2. When the state is unclear, stop and report the paths; do not guess.
+
+## Metadata Checks: Send the Headers, Not the Photos
+
+**Problem:** Checking photos with ExifTool needs the files on the API host; copying 100 product photos (690 MB) for each push would take minutes on the share.
+
+**Rules:**
+1. The worker sends only the byte ranges outside the pixel data (`ImageHeaderReader.cs`, under 40 kB per photo); the API writes them into sparse files of the original size and runs one ExifTool process per folder. Tests compare the result with ExifTool on the complete file, per format.
+2. Never decode pixels for a rule. A rule needing pixels does not belong in this engine.
 
 ## PolkaSQL Answers in Windows-1250, Not UTF-8
 

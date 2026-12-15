@@ -2,9 +2,43 @@
 
 > **Chronological log of completed features, fixes, and improvements**
 > **Purpose:** Track project progress and implementation history
-> **Last Updated:** 2026-10-10
+> **Last Updated:** 2026-12-15
 
 ---
+
+## 2026-12-15 - Select all, photo rules on metadata, only-photos push, folder replace
+
+**Why.** Folders with many products took one click each; photos in the wrong size, colour mode,
+profile or desaturated reached the catalog unnoticed; changing a published catalog completely
+needed UPDATE file by file. Plan: `docs/plan-validation-replace.md`.
+
+**What.**
+- **"Zaznacz wszystkie"** above Path A: selects the listed folders only (search results when
+  filtered), with a "Zaznaczono: n z m" counter.
+- **Image rules** (`api/services/image_rules/`, migration 024): metadata only, never pixels. The
+  worker's `read_headers` returns the non-pixel byte ranges; the API runs ExifTool (added to
+  `backend/Dockerfile`) once per folder. Eight built-in rules (dimensions 2000x3000, DPI 70-72
+  from the container by default, colour mode, ICC sRGB, Photoshop mode, Camera Raw desaturation,
+  format consistency, file size off), custom tag/operator/value rules, severities block / warn /
+  info, scopes, exceptions, Polish messages. Versioned in `image_rule_configs` with history and
+  restore; Admin Panel tab "Reguły zdjęć" with a test on a file (unsaved rules too).
+- **Push**: the WebUI checks every folder first and shows a report per folder and file; blocked
+  folders are not sent, warnings need a tick, the server re-checks and stores the run with the
+  operation (shown in its details).
+- **Only photos** (`push_only_photos`, default on): only photos with valid names are copied and
+  then archived or deleted; other files and subfolders stay in the source and are listed.
+- **Folder replace** (`/api/operations/replace`, explorer section, REPLACE type): exact name match
+  in KATALOG, preview with token, dry run, copy to staging, swap by two renames on the share, old
+  contents to `B:/_backup/<folder>/<YYYYMMDD-HHMMSS>` (kept 30 days, hourly cleanup), rollback on
+  failure, audit entry. Allowed to MANAGER and ADMIN by default, per-account allow/deny.
+- Worker: `read_headers`, `remove_files`, `find_dir`, `swap_dir`, copy of named files; PULL into
+  a folder with leftovers. RFM Tray: rule messages, keeps a folder with leftovers as sent.
+
+**Checks.** Backend suite (Python worker stand-in), image and replace tests also on the C# worker
+under Mono, migration 024 down and up, Playwright tests of the explorer and admin tab
+(`frontend/tests/run.sh`). Header reading matched full-file ExifTool output for PNG, JPEG,
+TIFF, WebP, GIF and BMP. 100 photos (690 MB) checked in about 2.1 s on a local disk.
+Not tested: the worker on Windows (share, locks, impersonation), the Tray on Windows.
 
 ## 2026-10-10 - Manager role and view, classification reports, double-dot rule (1.4)
 
