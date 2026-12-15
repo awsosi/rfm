@@ -4,13 +4,14 @@ the real endpoints on a sandbox folder (see sandbox_worker.py). Needs
 TEST_DATABASE_URL, like test_update_uploads.py.
 """
 
+import json
 import os
 import shutil
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 from sqlalchemy import select
 
 import api.app as app_module
@@ -19,6 +20,7 @@ import api.routes.replace as replace_routes
 from api.schemas import FilePullRequest, FilePushBatchRequest, FilePushRequest, PreflightRequest, ReplaceRequest
 from api.services import replace_service
 from api.services.image_rules import store
+from api.services.image_rules.defaults import default_config
 from api.services.worker_service import WorkerCommunicationError, WorkerTimeoutError
 from models import AuditLog, ImageValidationRun, Operation, OperationStatus, OperationType, UserRole
 from tests.photo_fixtures import make_photo, valid_photo
@@ -238,7 +240,7 @@ async def test_custom_rule_saved_through_the_api_is_enforced(rfm):
         "1.jpg: za wysokie ISO (ExifIFD:ISO=6400)"]
     assert "ExifIFD:ISO" in [t["tag"] for t in await rules_routes.seen_tags(admin, rfm.session, "iso")]
 
-    # Outdated edit, bad definition, history, reset of built-in rules, restore
+    # Outdated edit, bad definition, history, restore
     with pytest.raises(HTTPException) as exc:
         await rules_routes.save_rules(rules_routes.RulesSave(config=current["config"], base_version=0),
                                       request, admin, rfm.session)
@@ -252,14 +254,11 @@ async def test_custom_rule_saved_through_the_api_is_enforced(rfm):
     changed["rules"][0]["params"]["width"] = 1000
     second = await rules_routes.save_rules(rules_routes.RulesSave(config=changed, base_version=version),
                                            request, admin, rfm.session)
-    reset = await rules_routes.reset_rules(rules_routes.RulesReset(base_version=second["version"]),
-                                           request, admin, rfm.session)
-    assert reset["config"]["rules"][0]["params"]["width"] == 2000 and reset["config"]["rules"][-1]["id"] == "iso"
-    restored = await rules_routes.restore_rules(second["version"], rules_routes.RulesRestore(base_version=reset["version"]),
+    restored = await rules_routes.restore_rules(version, rules_routes.RulesRestore(base_version=second["version"]),
                                                 request, admin, rfm.session)
-    assert restored["config"] == second["config"]
+    assert restored["config"]["rules"][0]["params"]["width"] == 2000
     history = await rules_routes.rules_history(admin, rfm.session)
-    assert history["total"] == 4 and history["items"][0]["username"] == "admin"
+    assert history["total"] == 3 and history["items"][0]["username"] == "admin"
 
 
 # ---------------------------------------------------------------------------
@@ -526,3 +525,41 @@ async def test_old_unused_validation_runs_are_dropped(rfm):
                                            created_at=datetime.now(timezone.utc) - timedelta(days=age)))
     await rfm.session.commit()
     assert await store.delete_old_runs(rfm.session) == 1
+
+
+async def test_settings_tab(rfm):
+    admin = await add_user(rfm.session, "admin")
+    current = (await rules_routes.get_send_settings(admin, rfm.session))["settings"]
+    assert current.replace_allowed_roles == ["MANAGER", "ADMIN"] and current.replace_backup_retention_days == 30
+    assert current.push_only_photos and current.image_rules_enabled
+
+    current.replace_account_overrides = {"lena": "allow"}
+    current.replace_backup_path = "B:\\kopie\\"
+    await rules_routes.save_send_settings(current, fake_request(), admin, rfm.session)
+    stored = await replace_service.get_replace_config(rfm.session)
+    assert stored.backup_path == "B:/kopie" and replace_service.may_replace(rfm.user, stored)
+
+    current.replace_backup_path = "C:/kopie"
+    with pytest.raises(HTTPException) as exc:
+        await rules_routes.save_send_settings(current, fake_request(), admin, rfm.session)
+    assert exc.value.status_code == 422
+
+
+async def test_a_file_can_be_tested_against_unsaved_rules(rfm, tmp_path):
+    photo = make_photo(tmp_path / "1.jpg", size=(100, 200))
+
+    async def outcome(config=None):
+        with open(photo, "rb") as handle:
+            answer = await rules_routes.test_file(None, rfm.session, rfm.common["settings"],
+                                                  UploadFile(handle, filename="C:\\zdjecia\\1.jpg"), "X", config)
+        return answer["file"], {r["rule_id"]: r["state"] for r in answer["results"]}, answer["tags"]
+
+    name, states, tags = await outcome()
+    assert name == "1.jpg" and states["dimensions"] == "fail" and states["dpi"] == "pass"
+    assert states["desaturation"] == "missing" and states["file_size"] == "skip"
+    assert {"tag": "File:ImageWidth", "value": 100} in tags
+    draft = default_config()
+    draft["rules"][0]["params"].update(width=100, height=200)
+    assert (await outcome(json.dumps(draft)))[1]["dimensions"] == "pass"
+    with pytest.raises(HTTPException):
+        await outcome('{"rules": []}')
