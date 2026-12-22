@@ -19,6 +19,7 @@ from sqlalchemy import select, desc, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.config import get_settings, Settings
+from api.paths import folder_name
 from api.version import RFM_VERSION
 from api.middleware.auth import get_current_user, require_admin, require_user
 from api.middleware.logging import (
@@ -459,7 +460,7 @@ async def health_check_endpoint():
 
 def published_path(source_path: str) -> str:
     """Where a PUSH of this Path A folder is published."""
-    return "B:/" + source_path.rstrip("/").rsplit("/", 1)[-1]
+    return "B:/" + folder_name(source_path)
 
 
 def validate_path_a(path: str) -> None:
@@ -557,7 +558,6 @@ async def run_catalog_preflight(
     state — so an UPDATE can never leave a catalog below the minimum, and an
     UPDATE that repairs an already-short catalog is not blocked by it.
     """
-    import os as _os
     from api.services.catalog_validation_service import validate_catalog_name
     from api.services.content_validation_service import (
         validate_directory_content,
@@ -567,7 +567,7 @@ async def run_catalog_preflight(
         predict_files_after_actions,
     )
 
-    catalog_name = _os.path.basename(path.rstrip('/\\'))
+    catalog_name = folder_name(path)
 
     catalog_result = await validate_catalog_name(catalog_name, db)
 
@@ -707,13 +707,11 @@ async def published_catalog_path(
     source_path: str, worker_id: int, db: AsyncSession, settings: Settings
 ) -> Optional[str]:
     """``B:/<name>`` when the catalog of a Path A directory is already published, else None."""
-    import os as _os
-
     worker = await get_worker_by_id(worker_id, db)
     if not worker:
         raise HTTPException(status_code=404, detail=f"Worker {worker_id} not found")
 
-    catalog_path = f"B:/{_os.path.basename(source_path.rstrip('/'))}"
+    catalog_path = published_path(source_path)
     try:
         response = await WorkerService(settings).list_directory(worker, catalog_path, db, 0, 1)
     except WorkerCommunicationError as exc:

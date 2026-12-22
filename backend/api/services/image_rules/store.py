@@ -2,7 +2,6 @@
 Image rules in the database: versions, seen tags and validation runs.
 """
 
-import posixpath
 import time
 from datetime import datetime, timezone
 from typing import Iterable, List, Optional
@@ -12,6 +11,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.paths import folder_name
 from models import Config, ImageRuleConfig, ImageTagSeen, ImageValidationRun, User
 
 from . import engine
@@ -90,7 +90,7 @@ async def validate_photos(worker, path: str, names: List[str], scope: str, user:
     if not await rules_enabled(db):
         return None
     version, config = await active_config(db)
-    folder = posixpath.basename(path.rstrip("/\\").replace("\\", "/"))
+    folder = folder_name(path)
     started = time.monotonic()
     files = []
     try:

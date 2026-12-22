@@ -9,6 +9,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 
+from api.paths import VirtualPath
 from models import (
     UserRole,
     WorkerStatus,
@@ -193,7 +194,7 @@ class FileInfo(BaseModel):
     """File/directory information."""
 
     name: str
-    path: str
+    path: VirtualPath
     is_directory: bool
     size_bytes: Optional[int] = None
     modified_at: Optional[datetime] = None
@@ -244,8 +245,8 @@ class FileSearchResponse(BaseModel):
 class FileCopyRequest(BaseModel):
     """File copy operation request."""
 
-    source_path: str = Field(..., min_length=1)
-    dest_path: str = Field(..., min_length=1)
+    source_path: VirtualPath = Field(..., min_length=1)
+    dest_path: VirtualPath = Field(..., min_length=1)
     worker_ids: list[int] = Field(..., min_items=1, max_items=2)
     overwrite: bool = False
 
@@ -253,8 +254,8 @@ class FileCopyRequest(BaseModel):
 class FileMoveRequest(BaseModel):
     """File move operation request."""
 
-    source_path: str = Field(..., min_length=1)
-    dest_path: str = Field(..., min_length=1)
+    source_path: VirtualPath = Field(..., min_length=1)
+    dest_path: VirtualPath = Field(..., min_length=1)
     worker_ids: list[int] = Field(..., min_items=1, max_items=2)
     overwrite: bool = False
 
@@ -262,7 +263,7 @@ class FileMoveRequest(BaseModel):
 class FileDeleteRequest(BaseModel):
     """File delete operation request."""
 
-    path: str = Field(..., min_length=1)
+    path: VirtualPath = Field(..., min_length=1)
     worker_id: int
     recursive: bool = False
 
@@ -270,7 +271,7 @@ class FileDeleteRequest(BaseModel):
 class FileMkdirRequest(BaseModel):
     """Directory creation request."""
 
-    path: str = Field(..., min_length=1)
+    path: VirtualPath = Field(..., min_length=1)
     worker_id: int
     parents: bool = True
 
@@ -278,7 +279,7 @@ class FileMkdirRequest(BaseModel):
 class FilePushRequest(BaseModel):
     """File push operation request (VF redesign)."""
 
-    source_path: str = Field(..., min_length=1, description="Source directory path from Path A")
+    source_path: VirtualPath = Field(..., min_length=1, description="Source directory path from Path A")
     worker_id: int = Field(..., description="Worker ID to execute operation")
     refuse_existing: bool = Field(
         False,
@@ -353,7 +354,7 @@ class FileUpdateRequest(BaseModel):
     All action paths are relative to ``catalog_path``.
     """
 
-    catalog_path: str = Field(
+    catalog_path: VirtualPath = Field(
         ...,
         min_length=1,
         description="Path of the already-pushed catalog (Path B)",
@@ -443,7 +444,7 @@ class ContentValidationResponse(BaseModel):
 class PreflightRequest(BaseModel):
     """Check a Path A folder without sending it."""
 
-    source_path: str = Field(..., min_length=1, description="Source directory path from Path A")
+    source_path: VirtualPath = Field(..., min_length=1, description="Source directory path from Path A")
     worker_id: int = Field(..., description="Worker ID to execute operation")
     scope: Literal["push", "replace"] = "push"
 
@@ -463,7 +464,7 @@ class PushPreflightResponse(BaseModel):
 class ReplaceRequest(BaseModel):
     """Replace the contents of a published catalog with a Path A folder."""
 
-    source_path: str = Field(..., min_length=1, description="Source directory path from Path A")
+    source_path: VirtualPath = Field(..., min_length=1, description="Source directory path from Path A")
     worker_id: int = Field(..., description="Worker ID to execute operation")
     plan_token: Optional[str] = Field(
         None, description="From the preview; the replace is refused when either folder changed since"
@@ -477,7 +478,7 @@ class ReplaceRequest(BaseModel):
 class FilePushBatchRequest(BaseModel):
     """Batch file push operation request (VF redesign)."""
 
-    source_paths: list[str] = Field(
+    source_paths: list[VirtualPath] = Field(
         ...,
         min_items=1,
         description="Source directory paths from Path A",
