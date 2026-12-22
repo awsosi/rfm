@@ -2,9 +2,47 @@
 
 > **Chronological log of completed features, fixes, and improvements**
 > **Purpose:** Track project progress and implementation history
-> **Last Updated:** 2026-12-15
+> **Last Updated:** 2026-12-22
 
 ---
+
+## 2026-12-22 - Mixed `/` and `\` in virtual paths
+
+**Why.** Nobody could push from a second-level folder (`A:/DO KATALOGU/Ewa`) in the WebUI: the worker
+lists its content as `A:/DO KATALOGU/Ewa\TORBA ...`, so PolkaSQL was asked about `Ewa\TORBA ...` and the
+name check failed. Plan: `docs/plan-backslash-paths-2026-12-22.md`; evidence and the steps on hold:
+`docs/plan-push-refusals-2026-12-22.md`.
+
+**What.**
+- `backend/api/paths.py`: `normalize_virtual_path()`, `folder_name()` and the schema type `VirtualPath`.
+- `VirtualPath` on `FileInfo.path` (listing and both searches) and on the path fields of the copy, move,
+  delete, mkdir, push, batch push, update, preflight and replace requests.
+- The name check, `published_path`, `published_catalog_path` and the image rules use `folder_name()`.
+- No worker or client release needed.
+
+**Checks.** Backend suite with PostgreSQL, including the new `tests/test_virtual_paths.py`. Still to do: a
+push from a second-level folder in the WebUI on dev.
+
+## 2026-12-22 - Hardening after the mixed-path incident
+
+**Why.** The other steps of `docs/plan-push-refusals-2026-12-22.md`.
+
+**What.**
+- **PolkaSQL**: `polka_json` accepts a backslash the procedures send unescaped. Both procedures in
+  `docs/polkasql/` escape with `CHAR(92)`; whoever maintains PolkaSQL still has to deploy them.
+- **WebUI version check** (`frontend/js/version.js`): a page left open across a deploy shows a banner
+  that asks for a reload, and refuses PUSH, UPDATE and REPLACE until then. It compares `/health` with
+  the version seen at load, every 5 minutes and when the WebSocket reconnects.
+- **WebUI cache**: `server.py` sends `Cache-Control: no-cache` for pages, scripts, styles and locales.
+- **Rules list** (Reguły zdjęć): each row also says what a missing tag does ("brak tagu: ostrzeżenie").
+- **Worker**: `ResolvePath` uses Windows separators only and listed paths use `/` only
+  (`RelativePart`, `ToVirtualPath`). Needs a worker build and rollout; the API cleans the paths until then.
+
+- **ROSAPI signal**: `kick_signal` keeps a reference to its background task, like PIM. A test that ended
+  while it ran left a transaction open, and later tests in `test_push_and_replace.py` failed at random.
+
+**Checks.** Backend suite with PostgreSQL (only the known `test_auth.py` errors), Playwright tests, push and
+replace on the C# worker under Mono. Not run: the worker on Windows, the SQL on PolkaSQL.
 
 ## 2026-12-15 - Select all, photo rules on metadata, only-photos push, folder replace
 

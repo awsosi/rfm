@@ -2,9 +2,34 @@
 
 > **Critical patterns and anti-patterns discovered during development**
 > **Purpose:** Prevent recurring bugs and document invisible failure modes
-> **Last Updated:** 2026-12-15
+> **Last Updated:** 2026-12-22
 
 ---
+
+## Virtual Paths: Normalise Once, at the API Boundary
+
+**Problem:** The worker answered with `A:/DO KATALOGU/Ewa\TORBA ...`. `os.path.basename` on Linux does not split on `\`, so the "folder name" was `Ewa\TORBA ...`, and PolkaSQL refused every push from that folder.
+
+**Why it is invisible:** A folder one level down lists with `/` only. The mixed form appears from the second level, and the error blames the PolkaSQL connection.
+
+**Rules:**
+1. A schema field holding an A:/B: path has the type `VirtualPath` (`api/paths.py`), in requests and in responses. Never clean paths per feature.
+2. Take the folder name with `folder_name()`, not `os.path.basename` or `rsplit("/")`.
+3. Real Windows paths (`/api/path/resolve`, worker prefixes) are not virtual paths; leave them alone.
+
+## A Deploy Does Not Reach Tabs That Are Already Open
+
+**Problem:** A server-side gate that needs a new client field (`accept_warnings`) refuses every tab still running the old JavaScript, and the user cannot tell why.
+
+**Rules:**
+1. `frontend/js/version.js` covers this for every page that imports `api.js`. A new endpoint that changes a catalog belongs in its `CHANGES_CATALOGS`.
+2. Compare with the version seen at page load, not one baked into the WebUI image: after rebuilding only the API, a baked version would never match and no reload would help.
+
+## SQL Anywhere: `'\\'` Is One Backslash
+
+**Problem:** `REPLACE(x, '\', '\\')` was meant to double backslashes for JSON but appears to do nothing: PolkaSQL answered `"Ewa\TORBA ..."`, which is not valid JSON.
+
+**Rule:** Write a backslash as `CHAR(92)` in PolkaSQL procedures, and read their answers only with `polka_json()`.
 
 ## On a Windows Share, "Not Found" Does Not Mean "Gone"
 
