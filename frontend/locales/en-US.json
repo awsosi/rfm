@@ -164,6 +164,10 @@
     "expired": "This authorization code has expired. Please try again.",
     "notFound": "Invalid authorization code."
   },
+  "version": {
+    "outdated": "RFM was updated - reload the page to keep sending and changing catalogs.",
+    "reload": "Reload page"
+  },
   "errors": {
     "pathEmpty": "Path cannot be empty",
     "pathInvalid": "Path A operations must use paths starting with \"A:\". Other drive letters (B:, C:) are not allowed.",

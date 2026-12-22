@@ -49,6 +49,14 @@ logger.info(f"WebUI Server starting on {WEBUI_HOST}:{WEBUI_PORT}")
 logger.info(f"API Backend URL (internal): {API_URL}")
 logger.info(f"API Backend URL (public): {API_URL_PUBLIC or 'auto-detect'}")
 
+@app.after_request
+def revalidate_webui_files(response):
+    """Browsers must ask before reusing a page or script, or they run old code after a deploy."""
+    if not request.path.startswith(('/api/', '/auth/')):
+        response.headers['Cache-Control'] = 'no-cache'
+    return response
+
+
 # ------------------------------------------------------------------------------
 # Static File Routes
 # ------------------------------------------------------------------------------
@@ -125,10 +133,13 @@ def assets(filename):
 @app.route('/health')
 def health():
     """Health check endpoint"""
+    version = None
     try:
         # Check if API is reachable
         response = requests.get(f"{API_URL}/health", timeout=5)
         api_healthy = response.status_code == 200
+        # js/version.js reads it here when the browser reaches the API through this server
+        version = response.json().get('version')
     except Exception as e:
         logger.error(f"API health check failed: {e}")
         api_healthy = False
@@ -136,6 +147,7 @@ def health():
     return jsonify({
         'status': 'healthy' if api_healthy else 'degraded',
         'webui': 'running',
+        'version': version,
         'api': 'connected' if api_healthy else 'disconnected'
     }), 200 if api_healthy else 503
 

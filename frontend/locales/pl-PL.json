@@ -164,6 +164,10 @@
     "expired": "Ten kod autoryzacji wygasł. Spróbuj ponownie.",
     "notFound": "Nieprawidłowy kod autoryzacji."
   },
+  "version": {
+    "outdated": "Nowa wersja RFM - odśwież stronę, aby dalej wysyłać i zmieniać katalogi.",
+    "reload": "Odśwież stronę"
+  },
   "errors": {
     "pathEmpty": "Ścieżka nie może być pusta",
     "pathInvalid": "Operacje na Ścieżce A muszą używać ścieżek zaczynających się od \"A:\". Inne litery dysków (B:, C:) są niedozwolone.",

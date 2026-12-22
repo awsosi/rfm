@@ -17,6 +17,8 @@ const HISTORY_PAGE = 20;
 const SEVERITIES = { block: 'Blokada', warn: 'Ostrzeżenie', info: 'Informacja' };
 const SCOPES = { both: 'Wysyłanie i podmiana', push: 'Tylko wysyłanie', replace: 'Tylko podmiana' };
 const ON_MISSING = { skip: 'Pomiń', warn: 'Ostrzeż', block: 'Zablokuj' };
+// The same setting on the list row, where the badge only covers a wrong value
+const ON_MISSING_RESULT = { skip: 'pominięcie', warn: 'ostrzeżenie', block: 'blokada' };
 const FORMATS = { jpg: 'JPG', png: 'PNG', tif: 'TIFF', webp: 'WebP', gif: 'GIF', bmp: 'BMP' };
 const STATES = { pass: 'Spełniona', fail: 'Niespełniona', missing: 'Brak tagu', skip: 'Pominięta' };
 const OPERATORS = {
@@ -289,7 +291,8 @@ function renderRules() {
             title.textContent = rule.name || '(bez nazwy)';
             badge.className = `severity severity-${rule.severity}`;
             badge.textContent = SEVERITIES[rule.severity];
-            status.textContent = [rule.builtin ? 'wbudowana' : 'własna', SCOPES[rule.scope].toLowerCase()]
+            status.textContent = [`brak tagu: ${ON_MISSING_RESULT[rule.on_missing]}`,
+                rule.builtin ? 'wbudowana' : 'własna', SCOPES[rule.scope].toLowerCase()]
                 .concat(rule.exceptions.length > 0 ? `wyjątki: ${rule.exceptions.length}` : []).join(' • ');
             card.classList.toggle('rule-disabled', !rule.enabled);
             updateSaveBar();

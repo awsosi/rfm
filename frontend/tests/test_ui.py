@@ -74,7 +74,7 @@ PLAN = {"catalog_path": "B:/TORBA HB0788 SILVER", "removed": ["5.png", "stary.jp
         "skipped_files": [{"name": "opis.docx", "reason": "not_a_photo"}], "skipped_subfolders": 0,
         "images": images("ok", 21)}
 
-state = {"role": "ADMIN", "replace_allowed": True, "rules_version": 1, "rules": copy.deepcopy(DEFAULT_RULES),
+state = {"version": "1.4.100", "role": "ADMIN", "replace_allowed": True, "rules_version": 1, "rules": copy.deepcopy(DEFAULT_RULES),
          "preview_mode": "ok", "preview_count": 0,
          "settings": {"image_rules_enabled": True, "push_only_photos": True, "replace_enabled": True,
                       "replace_allowed_roles": ["MANAGER", "ADMIN"], "replace_account_overrides": {},
@@ -180,6 +180,8 @@ def handle(route):
                       "body": body, "ctype": ctype, "raw": raw})
         status, payload = api(req.method, url.path, parse_qs(url.query), body or {})
         return route.fulfill(status=status, content_type="application/json", body=json.dumps(payload))
+    if url.path == "/health":
+        return route.fulfill(status=200, content_type="application/json", body=json.dumps({"version": state["version"]}))
     file = FRONT / url.path.lstrip("/")
     if url.path in ("", "/") or not file.is_file():
         return route.fulfill(status=404, body="not found")
@@ -203,10 +205,12 @@ def last(path, method=None):
     return found[-1] if found else None
 
 
-def open_page(browser, role, page_path):
+def open_page(browser, role, page_path, fake_clock=False):
     context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="pl-PL")
     context.add_init_script(session(role))
     page = context.new_page()
+    if fake_clock:
+        page.clock.install()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda m: m.type == "error" and "WebSocket" not in m.text
@@ -366,6 +370,8 @@ def admin_tests(browser):
     expect(page.locator('.rule-card[data-rule="dimensions"]')).to_be_visible(timeout=10000)
     check(page.locator(".rule-card").count() == len(DEFAULT_RULES), "all built-in rules listed")
     check(page.locator("#rules-save").is_disabled(), "save disabled without changes")
+    check("brak tagu: ostrzeżenie" in page.locator('.rule-card[data-rule="dpi"] summary').inner_text(),
+          "list row shows what a missing tag does")
     card = page.locator('.rule-card[data-rule="dimensions"]')
     card.locator("summary strong").click()
     card.get_by_label("Tolerancja (px)").fill("2")
@@ -427,9 +433,33 @@ def admin_tests(browser):
     page.context.close()
 
 
+def version_tests(browser):
+    page, errors = open_page(browser, "ADMIN", "/pages/explorer.html", fake_clock=True)
+    expect(rows(page).filter(has_text="TORBA")).to_be_visible(timeout=15000)
+    page.clock.fast_forward(5 * 60 * 1000)
+    page.wait_for_timeout(300)
+    check(page.locator("#version-banner").count() == 0, "no banner while the version is the same")
+    state["version"] = "1.4.101"
+    page.clock.fast_forward(5 * 60 * 1000)
+    banner = page.locator("#version-banner")
+    expect(banner).to_be_visible()
+    check("Nowa wersja RFM" in banner.inner_text(), "banner asks for a reload")
+    page.screenshot(path=str(OUT / "version-banner.png"))
+    calls.clear()
+    select(page, "TORBA")
+    page.click("#push-btn"); page.click("#modal-confirm"); page.wait_for_timeout(500)
+    check(last("/api/operations/preflight") is None and last("/api/operations/push/batch") is None,
+          "an outdated page does not push")
+    banner.get_by_role("button").click()
+    expect(rows(page).filter(has_text="TORBA")).to_be_visible(timeout=15000)
+    check(banner.count() == 0, "the banner is gone after the reload")
+    check(not errors, f"version check has no JS errors: {errors}")
+    page.context.close()
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
-    for test in (explorer_tests, admin_tests):
+    for test in (explorer_tests, admin_tests, version_tests):
         try:
             test(browser)
         except Exception as exc:

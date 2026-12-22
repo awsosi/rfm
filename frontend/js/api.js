@@ -4,6 +4,7 @@
  */
 
 import { getToken, getApiBaseUrl, redirectToLogin } from './auth.js';
+import { checkVersion, refuseIfOutdated } from './version.js';
 
 const API_BASE_URL = getApiBaseUrl();
 const WS_BASE_URL = API_BASE_URL.replace('http', 'ws');
@@ -27,6 +28,7 @@ export async function apiRequest(endpoint, options = {}, passwordConfirmed = fal
         redirectToLogin();
         throw new Error('Not authenticated');
     }
+    refuseIfOutdated(endpoint, options.method);
 
     const defaultHeaders = { 'Authorization': `Bearer ${token}` };
     // For a form the browser sets the type itself, with the boundary
@@ -641,6 +643,8 @@ export async function connectWebSocket() {
 
         wsConnection.onopen = () => {
             console.log('WebSocket connected');
+            // A deploy restarts the API, which drops this connection
+            checkVersion();
             // Clear reconnect timer
             if (wsReconnectTimer) {
                 clearTimeout(wsReconnectTimer);
