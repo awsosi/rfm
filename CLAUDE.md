@@ -32,7 +32,7 @@ Multi-tier distributed system with three main components:
 
 ### Key Integration Points
 
-- **Backend ↔ Database**: All runtime config reads from `config` table (env vars sync on startup via `_sync_env_config_to_db()`)
+- **Backend ↔ Database**: All runtime config reads from `config` table (env vars fill in what was never saved in the Admin Panel, `_sync_env_config_to_db()`)
 - **Backend ↔ Frontend**: REST API + WebSocket (`/ws/operations`)
 - **Backend ↔ Workers**: mTLS mutual authentication, command queue via Redis
 - **Frontend ↔ Backend**: API calls to `API_URL` (internal) or `API_URL_PUBLIC` (external)
@@ -184,7 +184,7 @@ docker-compose exec postgres psql -U filemanager
 ### Configuration System
 
 **Two-Phase Loading**:
-1. **Startup**: Environment variables are synced to `config` table via `_sync_env_config_to_db()` in `backend/api/app.py`
+1. **Startup**: `_sync_env_config_to_db()` in `backend/api/app.py` copies the variables present in the container (`ENV_CONFIG_KEYS`) into the `config` table, except for settings already saved in the Admin Panel (`updated_at` differs from `created_at`; a trigger moves it on every change): those always stay. A panel save stores its whole form, so it takes over every setting on it
 2. **Runtime**: All config reads from database via `Config` model
 
 **Naming Convention**:
@@ -271,7 +271,7 @@ Examples:
 
 - Use `ENABLE_*` prefix for boolean toggles
 - If legacy name exists, add `validation_alias=AliasChoices(...)` to Pydantic model
-- Sync env vars to DB on startup via `_sync_env_config_to_db()`
+- Add the key to `ENV_CONFIG_KEYS` in `api/app.py` (field name = config key) and seed its row in a migration
 - Runtime code reads from DB, NOT env vars
 
 ### 5. Windows Client Credential Storage
@@ -377,9 +377,10 @@ Image rules and replace run against the real C# worker code under Mono too (`tes
 **Symptom**: Changed `.env` value but nothing happens.
 
 **Fix**:
-1. Restart services (env vars read on startup)
-2. Check variable is in `_sync_env_config_to_db()` in `backend/api/app.py`
-3. Verify naming convention matches (use `ENABLE_*` prefix)
+1. Change it in the Admin Panel if it was ever saved there: the panel wins over `.env`
+2. Otherwise recreate the container (env vars are read on startup) and check that `docker-compose.yml` passes the variable
+3. Check the key is in `ENV_CONFIG_KEYS` in `backend/api/app.py`
+4. Verify naming convention matches (use `ENABLE_*` prefix)
 
 ### Shell Commands Fail on Windows
 

@@ -62,192 +62,132 @@ from api.routes.image_rules import router as image_rules_router
 from api.routes.replace import router as replace_router
 
 
+# Settings fields (same name as the config key) that .env may fill in. A new one
+# also needs a seeded config row (migration).
+ENV_CONFIG_KEYS = (
+    # PolkaSQL authentication
+    "polka_auth_enabled",
+    "polka_auth_url",
+    "polka_auth_api_key",
+    "polka_auth_timeout",
+    # Syslog
+    "enable_syslog",
+    "syslog_host",
+    "syslog_port",
+    "syslog_protocol",
+    "syslog_format",
+    "syslog_hostname",
+    # ROSAPI
+    "rosapi_enabled",
+    "rosapi_base_url",
+    "rosapi_auth_base_url",
+    "rosapi_auth_login_endpoint",
+    "rosapi_auth_refresh_endpoint",
+    "rosapi_auth_email",
+    "rosapi_auth_password",
+    "rosapi_timeout",
+    "rosapi_push_enabled",
+    "rosapi_push_base_url",
+    "rosapi_push_endpoint",
+    "rosapi_push_method",
+    "rosapi_push_payload",
+    "rosapi_pull_enabled",
+    "rosapi_pull_base_url",
+    "rosapi_pull_endpoint",
+    "rosapi_pull_method",
+    "rosapi_pull_payload",
+    "rosapi_verify_base_url",
+    "rosapi_verify_endpoint",
+    # PUSH and UPDATE
+    "enable_push_flatten",
+    "enable_push_archive",
+    "push_ignore_file_masks",
+    "push_validation_enabled",
+    "push_validation_min_files",
+    "push_validation_allowed_extensions",
+    "push_validation_verify_content",
+    "push_ignore_system_files",
+    "push_validation_file_names",
+    "push_validation_name_suffixes",
+    "push_validation_reject_double_dots",
+    "enable_update_archive_mirror",
+    "update_upload_max_mb",
+    "update_upload_ttl_hours",
+    # Sessions
+    "session_lifetime_days",
+    "session_remember_me_days",
+    "admin_reauth_minutes",
+    # PIM
+    "pim_enabled",
+    "pim_base_url",
+    "pim_endpoint",
+    "pim_method",
+    "pim_api_token",
+    "pim_timeout",
+    "pim_push_enabled",
+    "pim_push_event_type",
+    "pim_pull_enabled",
+    "pim_pull_event_type",
+    "pim_update_enabled",
+    "pim_update_event_type",
+    "pim_payload_template",
+    "pim_retry_base_seconds",
+    "pim_retry_max_delay_seconds",
+    "pim_retry_max_hours",
+    # Image host synchronization check
+    "remote_sync_check_enabled",
+    "remote_sync_check_url_template",
+    "remote_sync_check_wait_for_pim",
+    "remote_sync_check_initial_delay_seconds",
+    "remote_sync_check_interval_seconds",
+    "remote_sync_check_timeout_minutes",
+    "remote_sync_check_request_timeout",
+    "remote_sync_check_cache_bust",
+    # PolkaSQL catalog name validation
+    "catalog_validation_enabled",
+    "catalog_validation_url",
+    "catalog_validation_api_key",
+    "catalog_validation_timeout",
+    "catalog_validation_max_suggestions",
+    "catalog_validation_fail_open",
+)
+
+
 async def _sync_env_config_to_db(settings: Settings) -> None:
     """
-    Sync environment-driven config into the DB config table on every startup.
+    Copy settings given in the environment into the config table at startup.
 
-    This ensures .env changes take effect after restart without touching
-    the admin panel.  DB becomes the single source of truth at runtime.
+    The environment decides only until the setting is saved in the Admin Panel;
+    from then on the saved value stays. A database trigger moves ``updated_at``
+    on every change; this sync moves ``created_at`` with it, so
+    ``updated_at = created_at`` means "seeded, or written by this sync".
+    Rows a migration changed count as saved too, as do all rows written by
+    the sync before 1.4.416.
+
+    A variable that does not reach the container changes nothing: its default
+    must not replace the stored value.
     """
     from database import DatabaseManager
     from sqlalchemy import text
 
-    env_configs = {
-        "polka_auth_enabled": str(settings.polka_auth_enabled).lower(),
-        "polka_auth_url": settings.polka_auth_url or "",
-        "polka_auth_api_key": settings.polka_auth_api_key or "",
-        "polka_auth_timeout": str(settings.polka_auth_timeout),
-        # Syslog
-        "enable_syslog": str(settings.enable_syslog).lower(),
-        "syslog_host": settings.syslog_host or "",
-        "syslog_port": str(settings.syslog_port),
-        "syslog_protocol": settings.syslog_protocol or "UDP",
-        "syslog_format": settings.syslog_format or "RFC5424",
-        "syslog_hostname": settings.syslog_hostname or "",
-        # ROSAPI
-        "rosapi_enabled": str(settings.rosapi_enabled).lower(),
-        "rosapi_base_url": settings.rosapi_base_url or "",
-        # Authentication
-        "rosapi_auth_base_url": settings.rosapi_auth_base_url or "",
-        "rosapi_auth_login_endpoint": settings.rosapi_auth_login_endpoint or "/api/v1/auth/login",
-        "rosapi_auth_refresh_endpoint": settings.rosapi_auth_refresh_endpoint or "/api/v1/auth/refresh",
-        "rosapi_auth_email": settings.rosapi_auth_email or "",
-        "rosapi_auth_password": settings.rosapi_auth_password or "",
-        "rosapi_timeout": str(settings.rosapi_timeout),
-        # PUSH
-        "rosapi_push_enabled": str(settings.rosapi_push_enabled).lower(),
-        "rosapi_push_base_url": settings.rosapi_push_base_url or "",
-        "rosapi_push_endpoint": settings.rosapi_push_endpoint or "",
-        "rosapi_push_method": settings.rosapi_push_method or "POST",
-        "rosapi_push_payload": settings.rosapi_push_payload or "{}",
-        # PULL
-        "rosapi_pull_enabled": str(settings.rosapi_pull_enabled).lower(),
-        "rosapi_pull_base_url": settings.rosapi_pull_base_url or "",
-        "rosapi_pull_endpoint": settings.rosapi_pull_endpoint or "",
-        "rosapi_pull_method": settings.rosapi_pull_method or "POST",
-        "rosapi_pull_payload": settings.rosapi_pull_payload or "{}",
-        # Verification
-        "rosapi_verify_base_url": settings.rosapi_verify_base_url or "",
-        "rosapi_verify_endpoint": settings.rosapi_verify_endpoint or "",
-        # PUSH operation settings
-        "enable_push_flatten": str(settings.enable_push_flatten).lower(),
-        "enable_push_archive": str(settings.enable_push_archive).lower(),
-        "push_ignore_file_masks": settings.push_ignore_file_masks or "Thumbs.db",
-    }
-
-    # Keys below are synced ONLY when their environment variable is actually
-    # present. The block above overwrites the DB on every boot, which silently
-    # reverts Admin Panel edits; for PIM, catalog validation and content
-    # validation the panel must stay authoritative once an operator has set a
-    # value, while .env can still seed or force one.
-    import os as _os
-
-    optional_env_configs = {
-        # Session policy
-        "session_lifetime_days": (("SESSION_LIFETIME_DAYS",), str(settings.session_lifetime_days)),
-        "session_remember_me_days": (("SESSION_REMEMBER_ME_DAYS",), str(settings.session_remember_me_days)),
-        "admin_reauth_minutes": (("ADMIN_REAUTH_MINUTES",), str(settings.admin_reauth_minutes)),
-        # PIM signalling
-        "pim_enabled": (("ENABLE_PIM", "PIM_ENABLED"), str(settings.pim_enabled).lower()),
-        "pim_base_url": (("PIM_BASE_URL",), settings.pim_base_url or ""),
-        "pim_endpoint": (("PIM_ENDPOINT",), settings.pim_endpoint or ""),
-        "pim_method": (("PIM_METHOD",), settings.pim_method or "POST"),
-        "pim_api_token": (("PIM_API_TOKEN",), settings.pim_api_token or ""),
-        "pim_timeout": (("PIM_TIMEOUT",), str(settings.pim_timeout)),
-        "pim_push_enabled": (("PIM_PUSH_ENABLED",), str(settings.pim_push_enabled).lower()),
-        "pim_push_event_type": (("PIM_PUSH_EVENT_TYPE",), settings.pim_push_event_type or "created"),
-        "pim_pull_enabled": (("PIM_PULL_ENABLED",), str(settings.pim_pull_enabled).lower()),
-        "pim_pull_event_type": (("PIM_PULL_EVENT_TYPE",), settings.pim_pull_event_type or "deleted"),
-        "pim_update_enabled": (("PIM_UPDATE_ENABLED",), str(settings.pim_update_enabled).lower()),
-        "pim_update_event_type": (("PIM_UPDATE_EVENT_TYPE",), settings.pim_update_event_type or "updated"),
-        "pim_payload_template": (("PIM_PAYLOAD_TEMPLATE",), settings.pim_payload_template or ""),
-        "pim_retry_base_seconds": (("PIM_RETRY_BASE_SECONDS",), str(settings.pim_retry_base_seconds)),
-        "pim_retry_max_delay_seconds": (
-            ("PIM_RETRY_MAX_DELAY_SECONDS",),
-            str(settings.pim_retry_max_delay_seconds),
-        ),
-        "pim_retry_max_hours": (("PIM_RETRY_MAX_HOURS",), str(settings.pim_retry_max_hours)),
-        # Image host synchronization verification
-        "remote_sync_check_enabled": (
-            ("ENABLE_REMOTE_SYNC_CHECK", "REMOTE_SYNC_CHECK_ENABLED"),
-            str(settings.remote_sync_check_enabled).lower(),
-        ),
-        "remote_sync_check_url_template": (
-            ("REMOTE_SYNC_CHECK_URL_TEMPLATE",),
-            settings.remote_sync_check_url_template,
-        ),
-        "remote_sync_check_wait_for_pim": (
-            ("REMOTE_SYNC_CHECK_WAIT_FOR_PIM",),
-            str(settings.remote_sync_check_wait_for_pim).lower(),
-        ),
-        "remote_sync_check_initial_delay_seconds": (
-            ("REMOTE_SYNC_CHECK_INITIAL_DELAY_SECONDS",),
-            str(settings.remote_sync_check_initial_delay_seconds),
-        ),
-        "remote_sync_check_interval_seconds": (
-            ("REMOTE_SYNC_CHECK_INTERVAL_SECONDS",),
-            str(settings.remote_sync_check_interval_seconds),
-        ),
-        "remote_sync_check_timeout_minutes": (
-            ("REMOTE_SYNC_CHECK_TIMEOUT_MINUTES",),
-            str(settings.remote_sync_check_timeout_minutes),
-        ),
-        "remote_sync_check_request_timeout": (
-            ("REMOTE_SYNC_CHECK_REQUEST_TIMEOUT",),
-            str(settings.remote_sync_check_request_timeout),
-        ),
-        "remote_sync_check_cache_bust": (
-            ("REMOTE_SYNC_CHECK_CACHE_BUST",),
-            str(settings.remote_sync_check_cache_bust).lower(),
-        ),
-        # PolkaSQL catalog name validation
-        "catalog_validation_enabled": (
-            ("ENABLE_CATALOG_VALIDATION", "CATALOG_VALIDATION_ENABLED"),
-            str(settings.catalog_validation_enabled).lower(),
-        ),
-        "catalog_validation_url": (("CATALOG_VALIDATION_URL",), settings.catalog_validation_url or ""),
-        "catalog_validation_api_key": (("CATALOG_VALIDATION_API_KEY",), settings.catalog_validation_api_key or ""),
-        "catalog_validation_timeout": (("CATALOG_VALIDATION_TIMEOUT",), str(settings.catalog_validation_timeout)),
-        "catalog_validation_max_suggestions": (
-            ("CATALOG_VALIDATION_MAX_SUGGESTIONS",),
-            str(settings.catalog_validation_max_suggestions),
-        ),
-        "catalog_validation_fail_open": (
-            ("CATALOG_VALIDATION_FAIL_OPEN",),
-            str(settings.catalog_validation_fail_open).lower(),
-        ),
-        # PUSH/UPDATE content validation
-        "push_validation_enabled": (("PUSH_VALIDATION_ENABLED",), str(settings.push_validation_enabled).lower()),
-        "push_validation_min_files": (("PUSH_VALIDATION_MIN_FILES",), str(settings.push_validation_min_files)),
-        "push_validation_allowed_extensions": (
-            ("PUSH_VALIDATION_ALLOWED_EXTENSIONS",),
-            settings.push_validation_allowed_extensions or "",
-        ),
-        "push_validation_verify_content": (
-            ("PUSH_VALIDATION_VERIFY_CONTENT",),
-            str(settings.push_validation_verify_content).lower(),
-        ),
-        "push_ignore_system_files": (
-            ("ENABLE_PUSH_IGNORE_SYSTEM_FILES", "PUSH_IGNORE_SYSTEM_FILES"),
-            str(settings.push_ignore_system_files).lower(),
-        ),
-        "push_validation_file_names": (
-            ("ENABLE_PUSH_VALIDATION_FILE_NAMES", "PUSH_VALIDATION_FILE_NAMES"),
-            str(settings.push_validation_file_names).lower(),
-        ),
-        "push_validation_name_suffixes": (
-            ("PUSH_VALIDATION_NAME_SUFFIXES",),
-            settings.push_validation_name_suffixes or "",
-        ),
-        "push_validation_reject_double_dots": (
-            ("ENABLE_PUSH_VALIDATION_REJECT_DOUBLE_DOTS", "PUSH_VALIDATION_REJECT_DOUBLE_DOTS"),
-            str(settings.push_validation_reject_double_dots).lower(),
-        ),
-        # UPDATE behaviour
-        "enable_update_archive_mirror": (
-            ("ENABLE_UPDATE_ARCHIVE_MIRROR",),
-            str(settings.enable_update_archive_mirror).lower(),
-        ),
-        "update_upload_max_mb": (("UPDATE_UPLOAD_MAX_MB",), str(settings.update_upload_max_mb)),
-        "update_upload_ttl_hours": (("UPDATE_UPLOAD_TTL_HOURS",), str(settings.update_upload_ttl_hours)),
-    }
-
-    for _key, (_env_names, _value) in optional_env_configs.items():
-        if any(name in _os.environ for name in _env_names):
-            env_configs[_key] = _value
-
+    applied, kept = [], []
     try:
         async with DatabaseManager.session() as session:
-            for key, value in env_configs.items():
-                await session.execute(
-                    text("UPDATE config SET value = :value WHERE key = :key"),
-                    {"key": key, "value": value},
+            for key in ENV_CONFIG_KEYS:
+                if key not in settings.model_fields_set:
+                    continue
+                value = getattr(settings, key)
+                if isinstance(value, bool):
+                    value = str(value).lower()
+                result = await session.execute(
+                    text(
+                        "UPDATE config SET value = :value, created_at = NOW() "
+                        "WHERE key = :key AND updated_at = created_at"
+                    ),
+                    {"key": key, "value": "" if value is None else str(value)},
                 )
-        logger.info(
-            "Synced env config to DB: polka_auth_enabled={}, rosapi_enabled={}",
-            env_configs["polka_auth_enabled"],
-            env_configs["rosapi_enabled"],
-        )
+                (applied if result.rowcount else kept).append(key)
+        logger.info(f"Config from the environment: {applied}; kept as saved in the Admin Panel: {kept}")
     except Exception as exc:
         logger.warning(f"Failed to sync env config to DB: {exc}")
 
@@ -294,22 +234,20 @@ async def _reconfigure_logging_from_db() -> None:
     syslog_format = config_values.get('syslog_format', 'RFC5424')
     syslog_hostname = config_values.get('syslog_hostname') or None
 
-    # Check if syslog handler already exists (from env vars)
-    has_syslog = any(isinstance(h, SyslogHandler) for h in handler.handlers)
+    # The env vars may have started a syslog handler; the DB decides
+    from_env = [h for h in handler.handlers if isinstance(h, SyslogHandler)]
+    handler.handlers = [h for h in handler.handlers if h not in from_env]
+    for old in from_env:
+        old.close()
 
-    if is_enabled and host and not has_syslog:
+    if is_enabled and host:
         syslog_handler = SyslogHandler(
             host=host, port=port, protocol=protocol,
             syslog_format=syslog_format, hostname=syslog_hostname,
         )
         handler.add_handler(syslog_handler)
         logger.info(f"Syslog handler configured from DB: {host}:{port}/{protocol} format={syslog_format}")
-    elif not is_enabled and has_syslog:
-        # DB says disabled but env started it — remove
-        handler.handlers = [
-            h for h in handler.handlers
-            if not isinstance(h, SyslogHandler)
-        ]
+    elif from_env:
         logger.info("Syslog handler removed (disabled in DB config)")
 
 
@@ -337,7 +275,7 @@ async def lifespan(app: FastAPI):
         echo=settings.db_echo,
     )
 
-    # Sync env-driven config into DB so .env changes take effect on restart
+    # .env fills in the settings nobody has saved in the Admin Panel
     await _sync_env_config_to_db(settings)
 
     # Reconfigure structured logging from DB config (syslog may have been

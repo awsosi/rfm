@@ -6,6 +6,20 @@
 
 ---
 
+## 2026-12-22 - `.env` no longer overwrites the Admin Panel
+
+**Why.** Every API start copied settings into the `config` table. A PolkaSQL key saved in the panel was
+replaced by the one in `.env`; ROSAPI and push options, which docker-compose does not pass, were reset
+to their defaults, so the ROSAPI password was emptied.
+
+**What.** `_sync_env_config_to_db()` applies only variables present in the container (`ENV_CONFIG_KEYS`),
+and only to settings never saved in the panel (`updated_at = created_at`). No migration. A syslog handler
+started from `.env` is replaced by the one configured in the database. On databases that ran an older version
+the stored value of every synced setting wins from now on. Values already lost have to be
+entered again.
+
+**Checks.** `tests/test_env_config_sync.py`, full backend suite with PostgreSQL.
+
 ## 2026-12-22 - Mixed `/` and `\` in virtual paths
 
 **Why.** Nobody could push from a second-level folder (`A:/DO KATALOGU/Ewa`) in the WebUI: the worker

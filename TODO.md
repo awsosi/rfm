@@ -165,11 +165,6 @@
 - [ ] **Ask the DBA whether `RFM_sp_Auth`'s second API key slot is free for dev.**
       Dev and prod currently share every secret, including `POLKA_AUTH_API_KEY`;
       a JWT minted by dev validates against prod.
-- [ ] Decide whether existing ROSAPI config keys should stop being overwritten by
-      `_sync_env_config_to_db()` on every restart, as the new PIM keys now are.
-      Today an Admin Panel edit to any ROSAPI key is silently reverted on restart.
-      `push_ignore_file_masks`, `enable_push_flatten` and `enable_push_archive` are in the
-      same always-synced block, so a mask added in the Admin Panel is lost on restart.
 - [ ] Admin Panel markup has no `data-i18n` attributes at all (explorer has 70),
       so the panel is English-only. New sections follow that existing convention.
 

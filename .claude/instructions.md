@@ -165,7 +165,7 @@ This project uses **three separate documentation files** at the root level:
 
 ### When adding a config option:
 1. Use `ENABLE_*` prefix for boolean toggles
-2. Add to `_sync_env_config_to_db()` in `app.py`
+2. Add to `ENV_CONFIG_KEYS` in `app.py`
 3. Seed in migration
 4. Read from DB at runtime (NOT from env)
 
