@@ -471,14 +471,12 @@ class OperationService:
             # Signal external systems for completed catalog operations
             # (fire-and-forget; a signalling outage must never fail the operation)
             if operation.type in (OperationType.PUSH, OperationType.PULL):
-                from api.services.rosapi_service import signal_operation_completed_bg
-                asyncio.create_task(
-                    signal_operation_completed_bg(
-                        operation_id=operation.id,
-                        operation_type=operation.type.value,
-                        source_path=operation.source_path,
-                        dest_path=operation.dest_path,
-                    )
+                from api.services.rosapi_service import kick_signal
+                kick_signal(
+                    operation_id=operation.id,
+                    operation_type=operation.type.value,
+                    source_path=operation.source_path,
+                    dest_path=operation.dest_path,
                 )
 
             if operation.type in (

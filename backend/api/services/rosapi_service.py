@@ -288,6 +288,18 @@ async def _send_signal(
     )
 
 
+# asyncio keeps only weak references to tasks: without this set a signal could
+# be garbage-collected before it was sent
+_background_tasks: set = set()
+
+
+def kick_signal(**kwargs) -> None:
+    """Send the signal in the background; see ``signal_operation_completed_bg``."""
+    task = asyncio.create_task(signal_operation_completed_bg(**kwargs))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
+
 async def signal_operation_completed_bg(
     operation_id: int,
     operation_type: str,
@@ -297,7 +309,7 @@ async def signal_operation_completed_bg(
     """
     Main entry point for signalling ROSAPI when an operation completes.
 
-    This function is called via asyncio.create_task() in a fire-and-forget manner.
+    Started by ``kick_signal`` in a fire-and-forget manner.
     Creates its own DB session to avoid session lifecycle issues.
     Catches all exceptions internally.
 

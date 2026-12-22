@@ -86,11 +86,11 @@ async def db_manager(migrated_database, monkeypatch):
             "update_uploads, pim_events, remote_sync_checks, audit_logs, config RESTART IDENTITY CASCADE"
         ))
     yield DatabaseManager
-    # A PIM delivery pass the code started in the background (kick_delivery)
-    # must end on this test's event loop: abandoned, it keeps a transaction
-    # open and every later TRUNCATE waits for it
-    from api.services import pim_service
-    pending = list(pim_service._background_tasks)
+    # A PIM delivery pass (kick_delivery) or ROSAPI signal (kick_signal) the
+    # code started in the background must end on this test's event loop:
+    # abandoned, it keeps a transaction open and every later TRUNCATE waits
+    from api.services import pim_service, rosapi_service
+    pending = [*pim_service._background_tasks, *rosapi_service._background_tasks]
     if pending:
         _, unfinished = await asyncio.wait(pending, timeout=30)
         for task in unfinished:
