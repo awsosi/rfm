@@ -181,23 +181,40 @@ namespace FileManagerWorker
             // Check if path starts with valid prefix
             if (path.StartsWith("A:", StringComparison.OrdinalIgnoreCase))
             {
-                var relativePath = path.Length > 2 ? path.Substring(2).TrimStart('\\', '/') : string.Empty;
+                var relativePath = RelativePart(path);
                 return Path.Combine(_pathAPrefix, relativePath);
             }
             else if (path.StartsWith("B:", StringComparison.OrdinalIgnoreCase))
             {
-                var relativePath = path.Length > 2 ? path.Substring(2).TrimStart('\\', '/') : string.Empty;
+                var relativePath = RelativePart(path);
                 return Path.Combine(_pathBPrefix, relativePath);
             }
             else if (path.StartsWith("C:", StringComparison.OrdinalIgnoreCase))
             {
-                var relativePath = path.Length > 2 ? path.Substring(2).TrimStart('\\', '/') : string.Empty;
+                var relativePath = RelativePart(path);
                 return Path.Combine(_pathCPrefix, relativePath);
             }
             else
             {
                 throw new ArgumentException($"Path must start with A:, B:, or C: prefix. Got: {path}");
             }
+        }
+
+        /// <summary>
+        /// The part after "A:", with the separators of this system. A "/" left in it would
+        /// come back from Directory.GetDirectories next to "\", as in "Ewa\TORBA" below "X/Ewa".
+        /// </summary>
+        private static string RelativePart(string path)
+        {
+            return path.Substring(2).TrimStart('\\', '/').Replace('/', Path.DirectorySeparatorChar);
+        }
+
+        /// <summary>
+        /// The virtual path ("A:/folder/sub", only "/") of a file system path below prefix
+        /// </summary>
+        private static string ToVirtualPath(string virtualPrefix, string prefix, string fullPath)
+        {
+            return virtualPrefix + "/" + fullPath.Substring(prefix.Length).TrimStart('\\', '/').Replace('\\', '/');
         }
 
         /// <summary>
@@ -953,7 +970,7 @@ namespace FileManagerWorker
                     var files = Directory.GetFiles(resolvedPath, "*", searchOption)
                         .Select(f => new
                         {
-                            path = virtualPrefix + "/" + f.Substring(prefixToRemove.Length).TrimStart('\\', '/'),
+                            path = ToVirtualPath(virtualPrefix, prefixToRemove, f),
                             name = Path.GetFileName(f),
                             size = new FileInfo(f).Length,
                             modified = File.GetLastWriteTimeUtc(f).ToString("o"),
@@ -964,7 +981,7 @@ namespace FileManagerWorker
                     var directories = Directory.GetDirectories(resolvedPath, "*", searchOption)
                         .Select(d => new
                         {
-                            path = virtualPrefix + "/" + d.Substring(prefixToRemove.Length).TrimStart('\\', '/'),
+                            path = ToVirtualPath(virtualPrefix, prefixToRemove, d),
                             name = Path.GetFileName(d),
                             size = 0L,
                             modified = Directory.GetLastWriteTimeUtc(d).ToString("o"),
@@ -1230,7 +1247,7 @@ namespace FileManagerWorker
                     var matchedFiles = Directory.GetFiles(resolvedPath, pattern, searchOption)
                         .Select(f => new
                         {
-                            path = virtualPrefix + "/" + f.Substring(prefixToRemove.Length).TrimStart('\\', '/'),
+                            path = ToVirtualPath(virtualPrefix, prefixToRemove, f),
                             name = Path.GetFileName(f),
                             size = new FileInfo(f).Length,
                             modified = File.GetLastWriteTimeUtc(f).ToString("o"),
@@ -1240,7 +1257,7 @@ namespace FileManagerWorker
                     var matchedDirs = Directory.GetDirectories(resolvedPath, pattern, searchOption)
                         .Select(d => new
                         {
-                            path = virtualPrefix + "/" + d.Substring(prefixToRemove.Length).TrimStart('\\', '/'),
+                            path = ToVirtualPath(virtualPrefix, prefixToRemove, d),
                             name = Path.GetFileName(d),
                             size = 0L,
                             modified = Directory.GetLastWriteTimeUtc(d).ToString("o"),
@@ -1538,8 +1555,7 @@ namespace FileManagerWorker
                                 // The filter also matches 8.3 short names
                                 if (string.Equals(Path.GetFileName(dir), name, StringComparison.OrdinalIgnoreCase))
                                 {
-                                    matches.Add(virtualPrefix + "/" +
-                                        dir.Substring(prefix.Length).TrimStart('\\', '/').Replace('\\', '/'));
+                                    matches.Add(ToVirtualPath(virtualPrefix, prefix, dir));
                                 }
                                 next.Add(dir);
                             }
