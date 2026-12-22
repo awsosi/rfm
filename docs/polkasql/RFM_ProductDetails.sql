@@ -94,7 +94,7 @@ BEGIN
   IF v_product_id IS NULL THEN
     SET json_result =
       '{"success": true, "found": false, "error": null, "catalog_name": "' ||
-      REPLACE(REPLACE(v_name, '\', '\\'), '"', '\"') || '", "product": null}';
+      REPLACE(REPLACE(v_name, CHAR(92), CHAR(92) || CHAR(92)), '"', CHAR(92) || '"') || '", "product": null}';
     SELECT json_result AS json_response;
     RETURN;
   END IF;
@@ -104,16 +104,16 @@ BEGIN
       '"success": true,' ||
       '"found": true,' ||
       '"error": null,' ||
-      '"catalog_name": "' || REPLACE(REPLACE(v_name, '\', '\\'), '"', '\"') || '",' ||
+      '"catalog_name": "' || REPLACE(REPLACE(v_name, CHAR(92), CHAR(92) || CHAR(92)), '"', CHAR(92) || '"') || '",' ||
       '"product": {' ||
         '"product_id": ' || CAST(v_product_id AS VARCHAR) || ',' ||
         '"designer": ' ||
           IF v_designer IS NULL OR TRIM(v_designer) = '' THEN 'null'
-          ELSE '"' || REPLACE(REPLACE(TRIM(v_designer), '\', '\\'), '"', '\"') || '"'
+          ELSE '"' || REPLACE(REPLACE(TRIM(v_designer), CHAR(92), CHAR(92) || CHAR(92)), '"', CHAR(92) || '"') || '"'
           ENDIF || ',' ||
         '"gender": ' ||
           IF v_gender IS NULL OR TRIM(v_gender) = '' THEN 'null'
-          ELSE '"' || REPLACE(REPLACE(TRIM(v_gender), '\', '\\'), '"', '\"') || '"'
+          ELSE '"' || REPLACE(REPLACE(TRIM(v_gender), CHAR(92), CHAR(92) || CHAR(92)), '"', CHAR(92) || '"') || '"'
           ENDIF || ',' ||
         '"release_date": ' ||
           IF v_release_date IS NULL THEN 'null'
@@ -131,7 +131,7 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
   SET json_result =
     '{"success": false, "found": false, "error": "' ||
-    REPLACE(REPLACE(ERRORMSG(), '\', '\\'), '"', '\"') || '"}';
+    REPLACE(REPLACE(ERRORMSG(), CHAR(92), CHAR(92) || CHAR(92)), '"', CHAR(92) || '"') || '"}';
   SELECT json_result AS json_response;
 
 END;

@@ -97,12 +97,12 @@ BEGIN
         '"success": true,' ||
         '"valid": true,' ||
         '"error": null,' ||
-        '"catalog_name": "' || REPLACE(REPLACE(v_name, '\', '\\'), '"', '\"') || '",' ||
-        '"matched_name": "' || REPLACE(REPLACE(v_matched, '\', '\\'), '"', '\"') || '",' ||
+        '"catalog_name": "' || REPLACE(REPLACE(v_name, CHAR(92), CHAR(92) || CHAR(92)), '"', CHAR(92) || '"') || '",' ||
+        '"matched_name": "' || REPLACE(REPLACE(v_matched, CHAR(92), CHAR(92) || CHAR(92)), '"', CHAR(92) || '"') || '",' ||
         '"product_id": ' || CAST(v_product_id AS VARCHAR) || ',' ||
         '"tg_id": ' ||
           IF v_tg_id IS NULL OR TRIM(v_tg_id) = '' THEN 'null'
-          ELSE '"' || REPLACE(REPLACE(TRIM(v_tg_id), '\', '\\'), '"', '\"') || '"'
+          ELSE '"' || REPLACE(REPLACE(TRIM(v_tg_id), CHAR(92), CHAR(92) || CHAR(92)), '"', CHAR(92) || '"') || '"'
           ENDIF || ',' ||
         '"suggestions": []' ||
       '}';
@@ -153,7 +153,7 @@ BEGIN
     END IF;
 
     SET v_suggestions = v_suggestions ||
-      '"' || REPLACE(REPLACE(s_name, '\', '\\'), '"', '\"') || '"';
+      '"' || REPLACE(REPLACE(s_name, CHAR(92), CHAR(92) || CHAR(92)), '"', CHAR(92) || '"') || '"';
 
     SET v_count = v_count + 1;
   END FOR;
@@ -163,7 +163,7 @@ BEGIN
       '"success": true,' ||
       '"valid": false,' ||
       '"error": null,' ||
-      '"catalog_name": "' || REPLACE(REPLACE(v_name, '\', '\\'), '"', '\"') || '",' ||
+      '"catalog_name": "' || REPLACE(REPLACE(v_name, CHAR(92), CHAR(92) || CHAR(92)), '"', CHAR(92) || '"') || '",' ||
       '"matched_name": null,' ||
       '"product_id": null,' ||
       '"tg_id": null,' ||
@@ -175,7 +175,7 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
   SET json_result =
     '{"success": false, "valid": false, "error": "' ||
-    REPLACE(REPLACE(ERRORMSG(), '\', '\\'), '"', '\"') || '"}';
+    REPLACE(REPLACE(ERRORMSG(), CHAR(92), CHAR(92) || CHAR(92)), '"', CHAR(92) || '"') || '"}';
   SELECT json_result AS json_response;
 
 END;

@@ -53,6 +53,24 @@ def test_cp1250_body_is_not_utf8():
         json.loads(raw)
 
 
+@pytest.mark.parametrize("raw, name", [
+    (r"Ewa\TORBA X", "Ewa\\TORBA X"),            # as PolkaSQL sent it on 2026-12-22
+    (r"Ewa\\TORBA X", "Ewa\\TORBA X"),           # escaped properly
+    (r"\"X\" Ewa\TORBA", '"X" Ewa\\TORBA'),      # valid escapes stay as they are
+    (r"Ewa\udo", "Ewa\\udo"),                    # not a \uXXXX escape
+    (r"RĘKAWICZKI\TORBA", "RĘKAWICZKI\\TORBA"),
+])
+@pytest.mark.parametrize("charset", ["cp1250", "utf-8"])
+def test_polka_json_accepts_a_raw_backslash(raw, name, charset):
+    response = httpx.Response(200, content=f'{{"catalog_name": "{raw}"}}'.encode(charset))
+    assert polka_json(response) == {"catalog_name": name}
+
+
+def test_polka_json_still_refuses_other_broken_json():
+    with pytest.raises(json.JSONDecodeError):
+        polka_json(httpx.Response(200, content=b'{"catalog_name": '))
+
+
 @pytest.fixture
 def polka_server():
     received = []
